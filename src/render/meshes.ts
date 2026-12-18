@@ -96,11 +96,47 @@ export function createFloor(): THREE.Mesh {
   return floor;
 }
 
+/** Ball with a painted band and logo dot so its rotation is visible. */
 export function createBall(): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 64;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#' + R.ballColor.toString(16).padStart(6, '0');
+  g.fillRect(0, 0, 128, 64);
+  g.fillStyle = R.ballMarkColor;
+  g.fillRect(0, 28, 128, 8); // band around the equator
+  g.beginPath();
+  g.arc(32, 14, 7, 0, Math.PI * 2); // logo dot
+  g.fill();
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+
   const ball = new THREE.Mesh(
     new THREE.SphereGeometry(config.ball.radius, 24, 16),
-    new THREE.MeshStandardMaterial({ color: R.ballColor, roughness: 0.4 }),
+    new THREE.MeshStandardMaterial({ map, roughness: 0.4 }),
   );
   ball.castShadow = true;
   return ball;
+}
+
+/** Polyline with a fixed vertex budget; update with setLinePoints. */
+export function createTrajectoryLine(maxPoints: number): THREE.Line {
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPoints * 3), 3));
+  geom.setDrawRange(0, 0);
+  const line = new THREE.Line(
+    geom,
+    new THREE.LineBasicMaterial({ color: R.trajectoryColor, transparent: true, opacity: 0.8 }),
+  );
+  line.frustumCulled = false;
+  return line;
+}
+
+export function setLinePoints(line: THREE.Line, pts: readonly { x: number; y: number; z: number }[]) {
+  const attr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const n = Math.min(pts.length, attr.count);
+  for (let i = 0; i < n; i++) attr.setXYZ(i, pts[i].x, pts[i].y, pts[i].z);
+  attr.needsUpdate = true;
+  line.geometry.setDrawRange(0, n);
 }

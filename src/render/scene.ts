@@ -7,20 +7,26 @@ export interface SceneContext {
   camera: THREE.PerspectiveCamera;
 }
 
+export type CameraView = 'player' | 'side' | 'top';
+
+export function setCameraView(camera: THREE.PerspectiveCamera, view: CameraView) {
+  const { position: p, lookAt: l } = view === 'player' ? config.camera : config.camera[view];
+  camera.position.set(p.x, p.y, p.z);
+  camera.lookAt(l.x, l.y, l.z);
+}
+
 export function createScene(container: HTMLElement): SceneContext {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(config.render.background);
 
-  const { position: p, lookAt: l, fov } = config.camera;
-  const camera = new THREE.PerspectiveCamera(fov, 1, 0.05, 50);
-  camera.position.set(p.x, p.y, p.z);
-  camera.lookAt(l.x, l.y, l.z);
+  const camera = new THREE.PerspectiveCamera(config.camera.fov, 1, 0.05, 50);
+  setCameraView(camera, 'player');
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.2));
 

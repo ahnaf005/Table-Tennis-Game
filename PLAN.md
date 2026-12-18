@@ -93,7 +93,7 @@ HUD: score, server indicator, difficulty, spin/face-angle indicator, the reason 
 Stop at the end of each milestone for playtesting.
 
 - [x] **M0 Setup:** Vite + TS + Three.js + Vitest, folder structure, `config.ts`, scene with table, net and lighting, fixed-timestep loop with interpolation.
-- [ ] **M1 Physics sandbox:** ball physics + table/net collisions + tests. Debug panel: launch a ball with chosen position, velocity and spin; sliders for e, μ, k_d, k_m; toggle a predicted-trajectory line.
+- [x] **M1 Physics sandbox:** ball physics + table/net collisions + tests. Debug panel: launch a ball with chosen position, velocity and spin; sliders for e, μ, k_d, k_m; toggle a predicted-trajectory line.
   *Accept:* the topspin, backspin and sidespin behaviors in §3 are visible and the tests pass.
 - [ ] **M2 Player paddle:** pointer lock, smoothed swing velocity, paddle pose, swept paddle collision, the shot mechanics from §4, swing trail, ball shadow, spin indicator. A ball machine feeds balls to the player (configurable spin and speed).
   *Accept:* topspin, slice, side and flat shots feel different and can be controlled on purpose.
