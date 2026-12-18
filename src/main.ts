@@ -3,44 +3,64 @@ import './style.css';
 import { config } from './config';
 import { advanceClock, lerp, type LoopClock } from './loop';
 import { length, vec3 } from './math/vec3';
-import { ballState, type BallState } from './physics/ball';
-import { predictPath, step, type CollisionEvent } from './physics/simulate';
+import { ballState } from './physics/ball';
+import { predictPath } from './physics/simulate';
+import { predictHitHeight } from './game/assist';
+import { spinInfo } from './game/spin';
+import { initialWorld, stepWorld, type World, type WorldEvent } from './game/world';
+import { createMouse } from './input/mouse';
+import { facePitchDeg, strokeOf, type ControlInput } from './input/paddleControl';
 import { createScene, setCameraView } from './render/scene';
 import {
   createBall,
+  createBlobShadow,
   createFloor,
   createNet,
+  createPaddle,
   createTable,
+  createTrail,
   createTrajectoryLine,
+  pushTrail,
+  setBallTint,
+  setBlobShadow,
   setLinePoints,
+  setPaddlePose,
 } from './render/meshes';
 import { createDebugPanel } from './ui/debugPanel';
+import { createHud, type LastShot, type ShotResult } from './ui/hud';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const { renderer, scene, camera } = createScene(app);
 scene.add(createFloor(), createTable(), createNet());
-const ballMesh = createBall();
-scene.add(ballMesh);
 
+const ballMesh = createBall();
+ballMesh.castShadow = false; // the blob shadow is clearer for judging depth
+const shadow = createBlobShadow();
+const paddleMesh = createPaddle();
+const trail = createTrail(config.render.trailFrames);
+const trailCount = { n: 0 };
 const PREDICT_EVERY = 4;
 const predictSteps = Math.round(config.debug.predictSeconds / config.physics.dt);
 const trajectory = createTrajectoryLine(Math.ceil(predictSteps / PREDICT_EVERY) + 2);
-scene.add(trajectory);
+scene.add(ballMesh, shadow, paddleMesh, trail, trajectory);
 
 const stats = document.createElement('div');
 stats.className = 'stats';
 app.appendChild(stats);
 
+const mouse = createMouse(renderer.domElement);
+const hud = createHud(app);
+
 // --- Simulation state (only the loop below writes it) ---
-let prev: BallState = ballState(vec3(0, 0.3, 1.6));
-let curr = prev;
-let outOfPlayTime = 0;
-const recentEvents: CollisionEvent[] = [];
+let curr: World = initialWorld(config, ballState(vec3(0, config.table.floorY, 3))); // dead → machine feeds
+let prev = curr;
+const recentEvents: WorldEvent[] = [];
 
 function launch() {
   const { p, v, w } = debug.state.launch;
-  curr = prev = ballState(vec3(...p), vec3(...v), vec3(...w));
-  outOfPlayTime = 0;
+  const ball = ballState(vec3(...p), vec3(...v), vec3(...w));
+  curr = { ...curr, ball, deadTime: 0, bouncedNear: false };
+  prev = { ...prev, ball };
   recentEvents.length = 0;
 }
 
@@ -48,27 +68,29 @@ const debug = createDebugPanel(app, {
   onLaunch: launch,
   onView: (v) => setCameraView(camera, v),
 });
-launch();
 
-/** Sandbox-only: the ball is dead once it hits the floor, flies far, or stops. */
-const isOutOfPlay = (b: BallState) =>
-  b.p.y < config.table.floorY + 0.1 ||
-  Math.abs(b.p.z) > config.debug.outOfPlayZ ||
-  length(b.v) < 0.05;
-
-function simulateStep() {
-  const r = step(curr, config);
-  prev = curr;
-  curr = r.ball;
-  for (const e of r.events) {
-    recentEvents.push(e);
-    if (recentEvents.length > 4) recentEvents.shift();
+// --- Last-shot tracking (HUD feedback only; real rules come in M4) ---
+let lastShot: LastShot | null = null;
+let netTouched = false;
+function trackShot(e: WorldEvent) {
+  if (e.kind === 'paddle') {
+    lastShot = { spin: spinInfo(curr.ball), speed: length(curr.ball.v), result: 'pending' };
+    netTouched = false;
+    return;
   }
-  outOfPlayTime = isOutOfPlay(curr) ? outOfPlayTime + config.physics.dt : 0;
-  if (debug.state.autoRelaunch && outOfPlayTime > config.debug.relaunchDelay) launch();
+  if (!lastShot || lastShot.result !== 'pending') return;
+  let result: ShotResult | null = null;
+  if (e.kind === 'net') netTouched = true;
+  else if (e.kind === 'table') result = e.p.z < 0 ? 'in' : netTouched ? 'net' : 'own side';
+  else if (e.kind === 'floor')
+    result = e.p.z >= 0 ? (netTouched ? 'net' : 'own side') : Math.abs(e.p.x) > config.table.width / 2 ? 'wide' : 'long';
+  if (result) lastShot = { ...lastShot, result };
 }
 
-// --- Render-only state ---
+mouse.onLockChange((locked) => hud.setPaused(!locked));
+hud.setPaused(true);
+
+// --- Loop ---
 const spinAxis = new THREE.Vector3();
 let clock: LoopClock = { accumulator: 0 };
 let last = performance.now();
@@ -76,33 +98,47 @@ let frames = 0;
 let physSteps = 0;
 let statsTime = last;
 
+function simulate(steps: number) {
+  const m = mouse.consume();
+  const P = config;
+  // One prediction per frame for the height assist (where the ball meets the swing).
+  const assistY = predictHitHeight(curr.ball, P, curr.player.p.z, curr.bouncedNear, curr.player.swing.z, [
+    P.controls.zMin,
+    P.controls.zMax,
+  ]);
+  for (let i = 0; i < steps; i++) {
+    // Spread this frame's mouse motion evenly over its physics steps.
+    const input: ControlInput = {
+      dx: m.dx / steps,
+      dy: m.dy / steps,
+      wheel: i === 0 ? m.wheel : 0,
+      left: mouse.left,
+      right: mouse.right,
+      assistY,
+    };
+    const r = stepWorld(curr, input, P);
+    prev = curr;
+    curr = r.world;
+    for (const e of r.events) {
+      trackShot(e);
+      recentEvents.push(e);
+      if (recentEvents.length > 4) recentEvents.shift();
+    }
+    if (!P.machine.enabled && debug.state.autoRelaunch && curr.deadTime > P.debug.relaunchDelay) launch();
+  }
+}
+
 function frame(now: number) {
-  const frameTime = Math.min((now - last) / 1000, 0.25) * debug.state.timeScale;
+  const paused = !mouse.locked && !debug.state.runUnlocked;
+  const frameTime = paused ? 0 : Math.min((now - last) / 1000, 0.25) * debug.state.timeScale;
   last = now;
 
   const adv = advanceClock(clock, frameTime, config.physics.dt, config.physics.maxStepsPerFrame);
   clock = adv.clock;
-  for (let i = 0; i < adv.steps; i++) simulateStep();
+  if (adv.steps > 0) simulate(adv.steps);
+  else if (paused) mouse.consume(); // drop motion while paused
 
-  // Rendering only reads simulation state, interpolated between steps.
-  const a = adv.alpha;
-  ballMesh.position.set(
-    lerp(prev.p.x, curr.p.x, a),
-    lerp(prev.p.y, curr.p.y, a),
-    lerp(prev.p.z, curr.p.z, a),
-  );
-  // Visual spin: rotate by ω over the simulated time that passed this frame.
-  const w = curr.w;
-  const wLen = length(w);
-  if (wLen > 1e-6) {
-    spinAxis.set(w.x / wLen, w.y / wLen, w.z / wLen);
-    ballMesh.rotateOnWorldAxis(spinAxis, wLen * adv.steps * config.physics.dt);
-  }
-
-  trajectory.visible = debug.state.showPrediction;
-  if (trajectory.visible) setLinePoints(trajectory, predictPath(curr, config, predictSteps, PREDICT_EVERY));
-
-  renderer.render(scene, camera);
+  render(adv.alpha, adv.steps);
 
   frames++;
   physSteps += adv.steps;
@@ -112,19 +148,57 @@ function frame(now: number) {
     frames = physSteps = 0;
     statsTime = now;
   }
-  debug.setReadout(readout());
   requestAnimationFrame(frame);
+}
+
+// Rendering only reads simulation state, interpolated between steps.
+function render(a: number, steps: number) {
+  const b0 = prev.ball;
+  const b1 = curr.ball;
+  ballMesh.position.set(lerp(b0.p.x, b1.p.x, a), lerp(b0.p.y, b1.p.y, a), lerp(b0.p.z, b1.p.z, a));
+  const wLen = length(b1.w);
+  if (wLen > 1e-6) {
+    spinAxis.set(b1.w.x / wLen, b1.w.y / wLen, b1.w.z / wLen);
+    ballMesh.rotateOnWorldAxis(spinAxis, wLen * steps * config.physics.dt);
+  }
+  const spin = spinInfo(b1);
+  setBallTint(ballMesh, spin.top, spin.side);
+  setBlobShadow(shadow, ballMesh.position);
+
+  const p0 = prev.player.pose;
+  const p1 = curr.player.pose;
+  const pp = vec3(lerp(p0.p.x, p1.p.x, a), lerp(p0.p.y, p1.p.y, a), lerp(p0.p.z, p1.p.z, a));
+  setPaddlePose(paddleMesh, pp, p1.n);
+  pushTrail(trail, pp, trailCount);
+
+  trajectory.visible = debug.state.showPrediction;
+  if (trajectory.visible) setLinePoints(trajectory, predictPath(b1, config, predictSteps, PREDICT_EVERY));
+
+  renderer.render(scene, camera);
+
+  const stroke = strokeOf(mouse);
+  hud.update({
+    stroke,
+    faceDeg: facePitchDeg(stroke, curr.player.faceOffsetDeg, config.controls),
+    wheelDeg: curr.player.faceOffsetDeg,
+    yawDeg: curr.player.yawDeg,
+    assist: config.assist.level,
+    spin,
+    lastShot,
+  });
+  debug.setReadout(readout());
 }
 
 const f2 = (x: number) => x.toFixed(2);
 function readout(): string {
-  const b = curr;
-  const rpm = (length(b.w) * 60) / (2 * Math.PI);
+  const b = curr.ball;
+  const pl = curr.player;
   const ev = recentEvents.map((e) => `${e.kind} @ x=${f2(e.p.x)} z=${f2(e.p.z)}`).join('\n  ');
   return [
-    `pos  (${f2(b.p.x)}, ${f2(b.p.y)}, ${f2(b.p.z)})`,
-    `vel  (${f2(b.v.x)}, ${f2(b.v.y)}, ${f2(b.v.z)})  |v| ${f2(length(b.v))}`,
-    `spin (${b.w.x.toFixed(0)}, ${b.w.y.toFixed(0)}, ${b.w.z.toFixed(0)})  ${rpm.toFixed(0)} rpm`,
+    `ball (${f2(b.p.x)}, ${f2(b.p.y)}, ${f2(b.p.z)})  |v| ${f2(length(b.v))}`,
+    `spin (${b.w.x.toFixed(0)}, ${b.w.y.toFixed(0)}, ${b.w.z.toFixed(0)}) rad/s`,
+    `paddle (${f2(pl.p.x)}, ${f2(pl.p.y)}, ${f2(pl.p.z)})`,
+    `swing (${f2(pl.pose.v.x)}, ${f2(pl.pose.v.y)}, ${f2(pl.pose.v.z)}) m/s`,
     `hits ${ev ? '\n  ' + ev : '-'}`,
   ].join('\n');
 }

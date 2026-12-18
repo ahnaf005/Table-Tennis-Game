@@ -100,3 +100,81 @@ canvas {
   border-radius: 4px;
   white-space: pre;
 }
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #fff;
+  text-align: center;
+  font-size: 22px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+.overlay span {
+  font-size: 13px;
+  color: #cfd6e4;
+}
+.overlay.hidden {
+  display: none;
+}
+
+.hud {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #e6ebf3;
+  background: rgba(16, 20, 28, 0.75);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.hud label {
+  display: inline-block;
+  width: 70px;
+  color: #8f9bb3;
+}
+.hud small {
+  color: #8f9bb3;
+}
+.hud .spin.top {
+  color: #ff6b6b;
+}
+.hud .spin.back {
+  color: #74a7ff;
+}
+.hud .spin.side {
+  color: #63e6a0;
+}
+.hud .res.in {
+  color: #63e6a0;
+}
+.hud .res.net,
+.hud .res.own-side,
+.hud .res.long,
+.hud .res.wide {
+  color: #ff8787;
+}
+.hud .res.pending {
+  color: #ced4da;
+}
+
+.debug details {
+  margin-top: 6px;
+}
+.debug details > summary {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8f9bb3;
+}
+.debug .copy-out {
+  max-height: 160px;
+  overflow: auto;
+  user-select: text;
+}

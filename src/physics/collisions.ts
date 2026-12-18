@@ -52,10 +52,18 @@ export function sphereVsBox(c: Vec3, r: number, box: Box): Contact | null {
 /**
  * Impulse response against a static surface with normal n.
  * Normal: restitution e. Tangential: Coulomb friction (mu) on the contact-point
- * slip velocity, capped at the impulse that would make the ball roll. The same
- * tangential impulse updates both linear and angular velocity.
+ * slip velocity, capped at `grip` × the impulse that would make the ball roll
+ * (grip 1 = roll, > 1 = elastic rubber overshoot). The same tangential impulse
+ * updates both linear and angular velocity.
  */
-export function bounce(b: BallState, n: Vec3, e: number, mu: number, P: SimParams): BallState {
+export function bounce(
+  b: BallState,
+  n: Vec3,
+  e: number,
+  mu: number,
+  P: SimParams,
+  grip = 1,
+): BallState {
   const vn = dot(b.v, n);
   if (vn >= 0) return b; // separating
 
@@ -69,7 +77,7 @@ export function bounce(b: BallState, n: Vec3, e: number, mu: number, P: SimParam
   const slip = add(vt, cross(b.w, r));
   const slipLen = length(slip);
   if (slipLen > 1e-9) {
-    const jRoll = (slipLen * m * k) / (1 + k);
+    const jRoll = (grip * slipLen * m * k) / (1 + k);
     const j = Math.min(mu * jn, jRoll);
     const J = scale(slip, -j / slipLen);
     v = addScaled(v, J, 1 / m);
@@ -102,4 +110,84 @@ export function netResponse(b: BallState, n: Vec3, P: SimParams): BallState {
   const vt = addScaled(out.v, n, -vn);
   const d = P.physics.netDamping;
   return { p: out.p, v: add(scale(n, vn), scale(vt, d)), w: scale(out.w, d) };
+}
+
+// ---------------------------------------------------------------------------
+// Paddle
+
+export interface PaddlePose {
+  /** Blade center (m). */
+  p: Vec3;
+  /** Swing velocity used for the hit response (m/s). */
+  v: Vec3;
+  /** Unit face normal (the side that faces the opponent). */
+  n: Vec3;
+}
+
+export interface PaddleHit {
+  ball: BallState;
+  /** Contact point on the face, relative to the blade center (in the face plane). */
+  offset: Vec3;
+}
+
+/**
+ * Swept ball-vs-disc test in the paddle's frame, so fast swings never pass
+ * through the ball. `from`/`to` are the paddle poses at the start and end of
+ * the step; `ball0`/`ball1` the ball states at the start and end of the step.
+ * Returns the post-hit ball, or null if they didn't touch.
+ */
+export function collidePaddle(
+  ball0: BallState,
+  ball1: BallState,
+  from: PaddlePose,
+  to: PaddlePose,
+  hitRadius: number,
+  P: SimParams,
+): PaddleHit | null {
+  const R = P.ball.radius;
+  const n = to.n;
+  const q0 = sub(ball0.p, from.p);
+  const q1 = sub(ball1.p, to.p);
+  const d0 = dot(q0, n);
+  const d1 = dot(q1, n);
+  const vRel = sub(ball1.v, to.v);
+
+  // Which face the ball is on: where it started, or (if it started touching) where it came from.
+  const side = Math.abs(d0) > 1e-9 ? Math.sign(d0) : -Math.sign(dot(vRel, n)) || 1;
+  const s0 = side * d0;
+  const s1 = side * d1;
+
+  let t: number;
+  if (s0 > R) {
+    if (s1 > R) return null; // stayed clear of the face plane
+    t = (s0 - R) / (s0 - s1);
+  } else if (s0 > -R) {
+    t = 0; // already touching at the start of the step
+  } else {
+    return null; // behind the blade
+  }
+
+  const q = addScaled(q0, sub(q1, q0), t);
+  const offset = addScaled(q, n, -dot(q, n));
+  if (length(offset) > hitRadius) return null;
+
+  // Response in the paddle frame: relative velocity, face normal toward the ball.
+  const nn = scale(n, side);
+  let rel = vRel;
+  // Swept contact says they met; make sure the response treats it as approaching
+  // (position follows the mouse directly, velocity is smoothed, so they can disagree).
+  const minApproach = 0.1;
+  const vn = dot(rel, nn);
+  if (vn > -minApproach) rel = addScaled(rel, nn, -minApproach - vn);
+
+  const { e, mu, grip } = P.paddle;
+  const out = bounce({ p: ball1.p, v: rel, w: ball1.w }, nn, e, mu, P, grip);
+  return {
+    ball: {
+      p: add(add(to.p, offset), scale(nn, R + 1e-4)),
+      v: add(out.v, to.v),
+      w: out.w,
+    },
+    offset,
+  };
 }

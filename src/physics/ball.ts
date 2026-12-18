@@ -11,7 +11,7 @@ export interface BallState {
 }
 
 /** The slice of config the simulation depends on. Passed in so physics stays pure. */
-export type SimParams = Pick<Config, 'physics' | 'table' | 'net' | 'ball'>;
+export type SimParams = Pick<Config, 'physics' | 'table' | 'net' | 'ball' | 'paddle'>;
 
 export const ballState = (p: Vec3, v: Vec3 = vec3(), w: Vec3 = vec3()): BallState => ({ p, v, w });
 

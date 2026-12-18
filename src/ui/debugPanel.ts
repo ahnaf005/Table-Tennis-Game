@@ -1,6 +1,10 @@
-// Plain-DOM debug panel: launch controls, live physics sliders, view toggles.
-import { config } from '../config';
+// Plain-DOM debug panel: launch controls, ball machine, live tuning sliders, view toggles.
+import { config, type MachineSpin } from '../config';
 import type { CameraView } from '../render/scene';
+import { configDiff } from './configDiff';
+
+/** Defaults as loaded, before any slider moves (for 'copy changed values'). */
+const DEFAULTS = structuredClone(config);
 
 export type Vec3Tuple = [number, number, number];
 
@@ -14,6 +18,8 @@ export interface DebugState {
   launch: LaunchSpec;
   showPrediction: boolean;
   autoRelaunch: boolean;
+  /** Keep simulating while the pointer isn't locked (sandbox watching). */
+  runUnlocked: boolean;
   timeScale: number;
 }
 
@@ -36,17 +42,84 @@ export const PRESETS: Record<string, LaunchSpec> = {
   'Drop (e² test)': { p: [0, 0.52, -0.6], v: [0, 0, 0], w: [0, 0, 0] },
 };
 
-type PhysicsKey = keyof typeof config.physics;
+type NumKeys<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
 
-const SLIDERS: { key: PhysicsKey; label: string; min: number; max: number; step: number }[] = [
-  { key: 'tableE', label: 'e (table)', min: 0.5, max: 1, step: 0.01 },
-  { key: 'tableMu', label: 'μ (table)', min: 0, max: 0.8, step: 0.01 },
-  { key: 'kd', label: 'k_d (drag)', min: 0, max: 0.4, step: 0.005 },
-  { key: 'km', label: 'k_m (Magnus)', min: 0, max: 0.02, step: 0.0005 },
-  { key: 'kw', label: 'k_ω (spin decay)', min: 0, max: 2, step: 0.05 },
-  { key: 'netE', label: 'e (net)', min: 0, max: 0.8, step: 0.01 },
-  { key: 'netDamping', label: 'net damping', min: 0, max: 1, step: 0.05 },
+interface SliderDef<T> {
+  key: NumKeys<T>;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+}
+const defs = <T,>(obj: T, list: SliderDef<T>[]) => ({ obj, list });
+
+/** Live sliders, bound directly to the config sections (read every step). */
+const SECTIONS = () => [
+  {
+    title: 'Ball machine',
+    open: true,
+    ...defs(config.machine, [
+      { key: 'speed', label: 'speed (m/s)', min: 2, max: 14, step: 0.5 },
+      { key: 'spin', label: 'spin (rad/s)', min: 0, max: 250, step: 5 },
+      { key: 'depth', label: 'depth (z)', min: 0.2, max: 1.3, step: 0.05 },
+      { key: 'spread', label: 'spread ±x', min: 0, max: 0.7, step: 0.05 },
+      { key: 'delay', label: 'delay (s)', min: 0.1, max: 3, step: 0.1 },
+    ]),
+  },
+  {
+    title: 'Paddle',
+    open: false,
+    ...defs(config.paddle, [
+      { key: 'e', label: 'e (rubber)', min: 0.5, max: 1, step: 0.01 },
+      { key: 'mu', label: 'μ (rubber)', min: 0, max: 1.5, step: 0.05 },
+      { key: 'grip', label: 'grip', min: 0.5, max: 2, step: 0.05 },
+      { key: 'hitRadius', label: 'hit radius', min: 0.08, max: 0.2, step: 0.005 },
+    ]),
+  },
+  {
+    title: 'Controls',
+    open: false,
+    ...defs(config.controls, [
+      { key: 'sensitivity', label: 'sensitivity', min: 0.0005, max: 0.006, step: 0.0001 },
+      { key: 'velocityTau', label: 'swing smooth τ', min: 0.005, max: 0.1, step: 0.005 },
+      { key: 'brush', label: 'brush', min: 0, max: 1.5, step: 0.05 },
+      { key: 'baseFaceDeg', label: 'base face °', min: -15, max: 25, step: 1 },
+      { key: 'aimYawGain', label: 'aim gain', min: 0, max: 1.2, step: 0.05 },
+      { key: 'maxYawDeg', label: 'aim max °', min: 0, max: 45, step: 1 },
+      { key: 'aimTau', label: 'aim smooth τ', min: 0.02, max: 0.2, step: 0.01 },
+      { key: 'sideBrush', label: 'side brush', min: 0, max: 4, step: 0.1 },
+      { key: 'topspinCloseDeg', label: 'topspin close °', min: 0, max: 40, step: 1 },
+      { key: 'sliceOpenDeg', label: 'slice open °', min: 0, max: 50, step: 1 },
+      { key: 'baseHeight', label: 'base height', min: 0.05, max: 0.4, step: 0.01 },
+      { key: 'heightTau', label: 'height τ', min: 0.01, max: 0.2, step: 0.01 },
+    ]),
+  },
+  {
+    title: 'Assist',
+    open: false,
+    ...defs(config.assist, [
+      { key: 'level', label: 'level', min: 0, max: 1, step: 0.05 },
+      { key: 'height', label: 'height follow', min: 0, max: 1, step: 0.05 },
+      { key: 'aimMaxDeg', label: 'aim fix max °', min: 0, max: 25, step: 1 },
+      { key: 'maxLift', label: 'max lift', min: 0, max: 4, step: 0.1 },
+    ]),
+  },
+  {
+    title: 'Physics',
+    open: false,
+    ...defs(config.physics, [
+      { key: 'tableE', label: 'e (table)', min: 0.5, max: 1, step: 0.01 },
+      { key: 'tableMu', label: 'μ (table)', min: 0, max: 0.8, step: 0.01 },
+      { key: 'kd', label: 'k_d (drag)', min: 0, max: 0.4, step: 0.005 },
+      { key: 'km', label: 'k_m (Magnus)', min: 0, max: 0.02, step: 0.0005 },
+      { key: 'kw', label: 'k_ω (spin decay)', min: 0, max: 2, step: 0.05 },
+      { key: 'netE', label: 'e (net)', min: 0, max: 0.8, step: 0.01 },
+      { key: 'netDamping', label: 'net damping', min: 0, max: 1, step: 0.05 },
+    ]),
+  },
 ];
+
+const MACHINE_SPINS: MachineSpin[] = ['none', 'top', 'back', 'sideL', 'sideR'];
 
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -76,14 +149,61 @@ export interface DebugCallbacks {
 export function createDebugPanel(parent: HTMLElement, { onLaunch, onView }: DebugCallbacks): DebugPanel {
   const state: DebugState = {
     launch: structuredClone(PRESETS.Topspin),
-    showPrediction: true,
+    showPrediction: false,
     autoRelaunch: false,
+    runUnlocked: false,
     timeScale: 1,
   };
 
-  const root = el('details', { className: 'debug', open: true }, el('summary', {}, 'Debug'));
+  const root = el('details', { className: 'debug', open: true }, el('summary', {}, 'Debug (Esc to use)'));
+  const section = (title: string, open: boolean, ...rows: Node[]) =>
+    el('details', { open }, el('summary', {}, title), ...rows);
+  const row = (label: string, ...children: Node[]) =>
+    el('div', { className: 'row' }, el('label', {}, label), ...children);
 
-  // Launch vector inputs.
+  /** Range slider bound to obj[key]; writes through on every input. */
+  const slider = <T,>(obj: T, { key, label, min, max, step }: SliderDef<T>) => {
+    const rec = obj as Record<string, number>;
+    const k = key as string;
+    const value = el('span', { className: 'val' }, fmt(rec[k]));
+    const input = el('input', {
+      type: 'range',
+      min: String(min),
+      max: String(max),
+      step: String(step),
+      value: String(rec[k]),
+      oninput: () => {
+        rec[k] = parseFloat(input.value);
+        value.textContent = fmt(rec[k]);
+      },
+    });
+    return row(label, input, value);
+  };
+
+  /** Checkbox bound to obj[key]. */
+  const checkbox = <T extends object>(label: string, obj: T, key: keyof T) =>
+    el(
+      'label',
+      { className: 'row check' },
+      el('input', {
+        type: 'checkbox',
+        checked: Boolean(obj[key]),
+        onchange: (e: Event) => ((obj as Record<keyof T, boolean>)[key] = (e.target as HTMLInputElement).checked),
+      }),
+      label,
+    );
+
+  const select = <V extends string>(values: readonly V[], value: V, onChange: (v: V) => void) => {
+    const s = el(
+      'select',
+      { onchange: () => onChange(s.value as V) },
+      ...values.map((v) => el('option', { value: v }, v)),
+    );
+    s.value = value;
+    return s;
+  };
+
+  // --- Launch (sandbox) ---
   const vecInputs: Record<keyof LaunchSpec, HTMLInputElement[]> = { p: [], v: [], w: [] };
   const vecRow = (key: keyof LaunchSpec, label: string, step: number) => {
     const inputs = [0, 1, 2].map((i) =>
@@ -104,20 +224,11 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView }: Debu
     for (const key of ['p', 'v', 'w'] as const)
       vecInputs[key].forEach((inp, i) => (inp.value = fmt(state.launch[key][i])));
   };
-
-  const presetSelect = el(
-    'select',
-    {
-      onchange: () => {
-        state.launch = structuredClone(PRESETS[presetSelect.value]);
-        syncInputs();
-        onLaunch();
-      },
-    },
-    ...Object.keys(PRESETS).map((name) => el('option', { value: name }, name)),
-  );
-  presetSelect.value = 'Topspin';
-
+  const presetSelect = select(Object.keys(PRESETS), 'Topspin', (name) => {
+    state.launch = structuredClone(PRESETS[name]);
+    syncInputs();
+    onLaunch();
+  });
   const launchBtn = el(
     'button',
     {
@@ -129,71 +240,69 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView }: Debu
     'Launch (Space)',
   );
 
-  // Physics sliders, bound directly to config.physics (live).
-  const sliderRows = SLIDERS.map(({ key, label, min, max, step }) => {
-    const value = el('span', { className: 'val' }, fmt(config.physics[key]));
-    const input = el('input', {
-      type: 'range',
-      min: String(min),
-      max: String(max),
-      step: String(step),
-      value: String(config.physics[key]),
-      oninput: () => {
-        config.physics[key] = parseFloat(input.value);
-        value.textContent = fmt(config.physics[key]);
-      },
-    });
-    return el('div', { className: 'row' }, el('label', {}, label), input, value);
+  // --- Tuning sections ---
+  const tuning = SECTIONS().map(({ title, open, obj, list }) => {
+    const extra: Node[] =
+      obj === config.machine
+        ? [
+            checkbox('machine on', config.machine, 'enabled'),
+            row('spin type', select(MACHINE_SPINS, config.machine.spinType, (v) => (config.machine.spinType = v))),
+          ]
+        : [];
+    return section(title, open, ...extra, ...list.map((d) => slider(obj, d as SliderDef<typeof obj>)));
   });
 
-  const checkbox = (label: string, key: 'showPrediction' | 'autoRelaunch') =>
-    el(
-      'label',
-      { className: 'row check' },
-      el('input', {
-        type: 'checkbox',
-        checked: state[key],
-        onchange: (e: Event) => (state[key] = (e.target as HTMLInputElement).checked),
-      }),
-      label,
-    );
-
-  const timeVal = el('span', { className: 'val' }, '1');
-  const timeInput = el('input', {
-    type: 'range',
-    min: '0.05',
-    max: '1',
-    step: '0.05',
-    value: '1',
-    oninput: () => {
-      state.timeScale = parseFloat(timeInput.value);
-      timeVal.textContent = fmt(state.timeScale);
-    },
-  });
-
-  const viewSelect = el(
-    'select',
-    { onchange: () => onView(viewSelect.value as CameraView) },
-    ...VIEWS.map((v) => el('option', { value: v }, v)),
-  );
-
+  // --- View ---
+  const timeScale = slider(state, { key: 'timeScale', label: 'time scale', min: 0.05, max: 1, step: 0.05 });
   const readout = el('pre', { className: 'readout' });
 
+  // --- Copy changed values ---
+  const copyOut = el('pre', { className: 'readout copy-out' });
+  copyOut.hidden = true;
+  const copyBtn = el(
+    'button',
+    {
+      onclick: async () => {
+        copyBtn.blur();
+        const diff = configDiff(DEFAULTS, config);
+        const text = diff === undefined ? '(no changes from defaults)' : JSON.stringify(diff, null, 2);
+        copyOut.hidden = false;
+        copyOut.textContent = text;
+        try {
+          await navigator.clipboard.writeText(text);
+          copyBtn.textContent = 'Copied ✓';
+        } catch {
+          copyBtn.textContent = 'Copy blocked: select the text below';
+        }
+        setTimeout(() => (copyBtn.textContent = 'Copy changed values'), 1500);
+      },
+    },
+    'Copy changed values',
+  );
+
   root.append(
-    el('h4', {}, 'Launch'),
-    el('div', { className: 'row' }, el('label', {}, 'preset'), presetSelect),
-    vecRow('p', 'pos (m)', 0.05),
-    vecRow('v', 'vel (m/s)', 0.1),
-    vecRow('w', 'spin (rad/s)', 10),
-    el('div', { className: 'row' }, launchBtn),
-    el('h4', {}, 'Physics'),
-    ...sliderRows,
-    el('h4', {}, 'View'),
-    el('div', { className: 'row' }, el('label', {}, 'camera'), viewSelect),
-    checkbox('predicted trajectory', 'showPrediction'),
-    checkbox('auto-relaunch', 'autoRelaunch'),
-    el('div', { className: 'row' }, el('label', {}, 'time scale'), timeInput, timeVal),
-    readout,
+    el('div', { className: 'row' }, copyBtn),
+    copyOut,
+    ...tuning,
+    section(
+      'Sandbox launch',
+      false,
+      row('preset', presetSelect),
+      vecRow('p', 'pos (m)', 0.05),
+      vecRow('v', 'vel (m/s)', 0.1),
+      vecRow('w', 'spin (rad/s)', 10),
+      el('div', { className: 'row' }, launchBtn),
+      checkbox('auto-relaunch (machine off)', state, 'autoRelaunch'),
+    ),
+    section(
+      'View',
+      true,
+      row('camera', select(VIEWS, 'player', onView)),
+      checkbox('predicted trajectory', state, 'showPrediction'),
+      checkbox('run while unlocked', state, 'runUnlocked'),
+      timeScale,
+      readout,
+    ),
   );
   parent.appendChild(root);
 
