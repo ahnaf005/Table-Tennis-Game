@@ -97,8 +97,16 @@ Stop at the end of each milestone for playtesting.
   *Accept:* the topspin, backspin and sidespin behaviors in §3 are visible and the tests pass.
 - [x] **M2 Player paddle:** pointer lock, smoothed swing velocity, paddle pose, swept paddle collision, the shot mechanics from §4, swing trail, ball shadow, spin indicator. A ball machine feeds balls to the player (configurable spin and speed).
   *Accept:* topspin, slice, side and flat shots feel different and can be controlled on purpose.
-- [ ] **M3 Basic AI:** prediction + movement + safe returns (Medium preset only).
+- [x] **M3 Basic AI:** prediction + movement + safe returns (Medium preset only).
   *Accept:* sustained rallies of 10+ shots are possible.
+  *Revised accept (playtest feedback):* Medium averages 6–10 shots per rally, fewer than ~10% of bounces peak
+  above 0.45 m, the AI's lost points are mostly MISHITs (not LATE / OUT_OF_REACH) (short-ball reach criterion dropped after playtest).
+  - [x] Telemetry (shots, AI read, loss reasons, rally average) and physics sanity tests (Magnus capped)
+  - [x] AI positioning: re-prediction, hitting point along the path, ready position with bias; same depth limit as the player (no reaching into the court)
+  - [x] AI power and shot shape: shot types with speed ranges, net-clearance / bounce bands, scaled errors
+  - [x] Player side: soft-capped swing speed, risk on hard hits, depth assist (long/net), reach assist; Medium/Hard split
+  - [x] Volley/obstruction rule; returns always head toward the opponent (square face when sliding sideways, forward assist).
+    Paddle reach over the table tried and dropped after playtest (paddle stays behind z = 1.2); AI drop shots built but off (dropShare 0).
 - [ ] **M4 Rules and states:** serving, scoring, faults, state machine, HUD, menu.
   *Accept:* a full game to 11 is playable with correct serve rotation and fault calls.
 - [ ] **M5 Difficulty:** all three presets, shot selection, spin reading, smashes.

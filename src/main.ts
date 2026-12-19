@@ -5,9 +5,20 @@ import { advanceClock, lerp, type LoopClock } from './loop';
 import { length, vec3 } from './math/vec3';
 import { ballState } from './physics/ball';
 import { predictPath } from './physics/simulate';
-import { predictHitHeight } from './game/assist';
+import { predictHitPoint } from './game/assist';
 import { spinInfo } from './game/spin';
 import { initialWorld, stepWorld, type World, type WorldEvent } from './game/world';
+import { aiOnPlayerHit } from './ai/opponent';
+import {
+  formatRecord,
+  formatSummary,
+  initialTracker,
+  observe,
+  summarize,
+  trackLaunch,
+  type TelemetryRecord,
+  type Tracker,
+} from './game/telemetry';
 import { createMouse } from './input/mouse';
 import { facePitchDeg, strokeOf, type ControlInput } from './input/paddleControl';
 import { createScene, setCameraView } from './render/scene';
@@ -37,12 +48,13 @@ const ballMesh = createBall();
 ballMesh.castShadow = false; // the blob shadow is clearer for judging depth
 const shadow = createBlobShadow();
 const paddleMesh = createPaddle();
+const aiPaddleMesh = createPaddle({ normalSide: config.render.aiPaddleFace, otherSide: config.render.paddleBack, opacity: 1 });
 const trail = createTrail(config.render.trailFrames);
 const trailCount = { n: 0 };
 const PREDICT_EVERY = 4;
 const predictSteps = Math.round(config.debug.predictSeconds / config.physics.dt);
 const trajectory = createTrajectoryLine(Math.ceil(predictSteps / PREDICT_EVERY) + 2);
-scene.add(ballMesh, shadow, paddleMesh, trail, trajectory);
+scene.add(ballMesh, shadow, paddleMesh, aiPaddleMesh, trail, trajectory);
 
 const stats = document.createElement('div');
 stats.className = 'stats';
@@ -59,15 +71,52 @@ const recentEvents: WorldEvent[] = [];
 function launch() {
   const { p, v, w } = debug.state.launch;
   const ball = ballState(vec3(...p), vec3(...v), vec3(...w));
-  curr = { ...curr, ball, deadTime: 0, bouncedNear: false };
+  // A launch counts as the player's shot: the AI reacts to it.
+  const ai = config.ai.enabled ? aiOnPlayerHit(curr.ai, curr.time, config, ball.p.x) : curr.ai;
+  curr = { ...curr, ball, ai, deadTime: 0, bouncedNear: false, bouncedFar: false };
   prev = { ...prev, ball };
   recentEvents.length = 0;
+  rally = 0;
+  if (config.debug.telemetry) record(trackLaunch(tracker, ball, curr.time));
 }
 
 const debug = createDebugPanel(app, {
   onLaunch: launch,
   onView: (v) => setCameraView(camera, v),
+  telemetryText: () =>
+    [
+      formatSummary(summarize(history, config), config),
+      '',
+      ...history.slice(-config.debug.copyRecords).map(formatRecord),
+    ].join('\n'),
+  onResetTelemetry: () => {
+    history.length = 0;
+    tracker = initialTracker();
+    telemetryText = formatSummary(summarize(history, config), config);
+  },
 });
+
+// --- Telemetry (debug): observes steps, logs shots and points ---
+let tracker: Tracker = initialTracker();
+const history: TelemetryRecord[] = [];
+let telemetryText = '';
+function record(r: { tracker: Tracker; out: TelemetryRecord[] }) {
+  tracker = r.tracker;
+  for (const rec of r.out) {
+    console.log(formatRecord(rec), rec);
+    history.push(rec);
+  }
+  if (history.length > config.debug.historyMax) history.splice(0, history.length - config.debug.historyMax);
+  if (r.out.length || !telemetryText) telemetryText = formatSummary(summarize(history, config), config);
+}
+
+// --- Rally count: hits by either side since the ball was put in play ---
+let rally = 0;
+let bestRally = 0;
+function countRally(e: WorldEvent) {
+  if (e.kind === 'machine') rally = 0;
+  if (e.kind === 'paddle' || e.kind === 'ai') bestRally = Math.max(bestRally, ++rally);
+}
 
 // --- Last-shot tracking (HUD feedback only; real rules come in M4) ---
 let lastShot: LastShot | null = null;
@@ -102,9 +151,9 @@ function simulate(steps: number) {
   const m = mouse.consume();
   const P = config;
   // One prediction per frame for the height assist (where the ball meets the swing).
-  const assistY = predictHitHeight(curr.ball, P, curr.player.p.z, curr.bouncedNear, curr.player.swing.z, [
-    P.controls.zMin,
-    P.controls.zMax,
+  const hitPoint = predictHitPoint(curr.ball, P, curr.player.p.z, curr.bouncedNear, curr.player.swing.z, [
+    P.paddle.minZ,
+    P.paddle.maxZ,
   ]);
   for (let i = 0; i < steps; i++) {
     // Spread this frame's mouse motion evenly over its physics steps.
@@ -114,13 +163,16 @@ function simulate(steps: number) {
       wheel: i === 0 ? m.wheel : 0,
       left: mouse.left,
       right: mouse.right,
-      assistY,
+      assistY: hitPoint?.y ?? null,
+      assistX: hitPoint?.x ?? null,
     };
     const r = stepWorld(curr, input, P);
     prev = curr;
     curr = r.world;
+    if (P.debug.telemetry) record(observe(tracker, prev, curr, r.events, P));
     for (const e of r.events) {
       trackShot(e);
+      countRally(e);
       recentEvents.push(e);
       if (recentEvents.length > 4) recentEvents.shift();
     }
@@ -171,6 +223,11 @@ function render(a: number, steps: number) {
   setPaddlePose(paddleMesh, pp, p1.n);
   pushTrail(trail, pp, trailCount);
 
+  aiPaddleMesh.visible = config.ai.enabled;
+  const a0 = prev.ai.p;
+  const a1 = curr.ai.p;
+  setPaddlePose(aiPaddleMesh, vec3(lerp(a0.x, a1.x, a), lerp(a0.y, a1.y, a), lerp(a0.z, a1.z, a)), curr.ai.n);
+
   trajectory.visible = debug.state.showPrediction;
   if (trajectory.visible) setLinePoints(trajectory, predictPath(b1, config, predictSteps, PREDICT_EVERY));
 
@@ -185,8 +242,11 @@ function render(a: number, steps: number) {
     assist: config.assist.level,
     spin,
     lastShot,
+    rally,
+    bestRally,
   });
   debug.setReadout(readout());
+  debug.setTelemetry(config.debug.telemetry ? telemetryText : '(off)');
 }
 
 const f2 = (x: number) => x.toFixed(2);
@@ -197,6 +257,7 @@ function readout(): string {
   return [
     `ball (${f2(b.p.x)}, ${f2(b.p.y)}, ${f2(b.p.z)})  |v| ${f2(length(b.v))}`,
     `spin (${b.w.x.toFixed(0)}, ${b.w.y.toFixed(0)}, ${b.w.z.toFixed(0)}) rad/s`,
+    `ai (${f2(curr.ai.p.x)}, ${f2(curr.ai.p.y)}, ${f2(curr.ai.p.z)})  ${curr.ai.plan ? (curr.ai.plan.refined ? 'aiming' : 'moving') : 'ready'}`,
     `paddle (${f2(pl.p.x)}, ${f2(pl.p.y)}, ${f2(pl.p.z)})`,
     `swing (${f2(pl.pose.v.x)}, ${f2(pl.pose.v.y)}, ${f2(pl.pose.v.z)}) m/s`,
     `hits ${ev ? '\n  ' + ev : '-'}`,

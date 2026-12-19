@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { config } from '../src/config';
-import { aimAssist, liftAssist, predictHitHeight, predictLanding, predictOutcome } from '../src/game/assist';
+import { aimAssist, depthAssist, predictHitHeight, predictLanding, predictOutcome } from '../src/game/assist';
 import { machineBall } from '../src/game/ballMachine';
 import { initialWorld, stepWorld, type World } from '../src/game/world';
 import {
@@ -10,7 +10,7 @@ import {
   NO_INPUT,
   type ControlInput,
 } from '../src/input/paddleControl';
-import { cross, vec3 } from '../src/math/vec3';
+import { cross, length, vec3 } from '../src/math/vec3';
 import { ballState, type BallState } from '../src/physics/ball';
 import { collidePaddle, type PaddlePose } from '../src/physics/collisions';
 import { step } from '../src/physics/simulate';
@@ -86,7 +86,7 @@ describe('paddleControl', () => {
   it('clamps the paddle to its x/z range', () => {
     const s = run(Array(500).fill({ ...NO_INPUT, dx: 50, dy: 50 }));
     expect(s.p.x).toBe(config.controls.xRange);
-    expect(s.p.z).toBe(config.controls.zMax);
+    expect(s.p.z).toBeCloseTo(config.paddle.maxZ, 9);
   });
 
   it('buttons set brush direction and face angle; no button = flat', () => {
@@ -157,18 +157,18 @@ describe('assists', () => {
   // A flat drive struck too low: it goes into the net without assist.
   const netBound = ballState(vec3(0, 0.2, 1.6), vec3(0, 0.8, -8));
 
-  it('lift assist turns a return into the net into a clean one', () => {
+  it('depth assist turns a return into the net into a clean one (more lift and/or pace)', () => {
     expect(['short', 'netIn']).toContain(predictOutcome(netBound, REF));
-    const lifted = liftAssist(netBound, REF);
-    expect(lifted.v.y).toBeGreaterThan(netBound.v.y);
+    const lifted = depthAssist(netBound, REF);
+    expect(lifted.v.y > netBound.v.y || length(lifted.v) > length(netBound.v)).toBe(true);
     expect(predictOutcome(lifted, REF)).toBe('in');
   });
 
   it('no lift at assist level 0, and none for a return that is already in', () => {
-    expect(liftAssist(netBound, reference((c) => (c.assist.level = 0)))).toBe(netBound);
+    expect(depthAssist(netBound, reference((c) => (c.assist.level = 0)))).toBe(netBound);
     const good = ballState(vec3(0, 0.22, 1.6), vec3(0, 1.4, -7.6));
     expect(predictOutcome(good, REF)).toBe('in');
-    expect(liftAssist(good, REF)).toBe(good);
+    expect(depthAssist(good, REF)).toBe(good);
   });
 
   it('predictHitHeight matches where the ball actually crosses the paddle plane', () => {
@@ -210,9 +210,11 @@ describe('shots (scripted swings at a no-spin machine ball)', () => {
     expect(topspinOf(at({ forward: 5, left: true }))).toBeGreaterThan(topspinOf(at({ forward: 3, left: true })) + 30);
   });
 
-  it('topspin lets you hit harder: at 5 m/s topspin lands in, flat goes long', () => {
-    expect(predictOutcome(at({ forward: 5, left: true }), REF)).toBe('in');
-    expect(predictOutcome(at({ forward: 5 }), REF)).toBe('long');
+  it('topspin lets you hit harder: at 5 m/s topspin lands in, flat goes long (assists off)', () => {
+    const raw = reference((c) => (c.assist.level = 0));
+    const hit = (sw: Parameters<typeof swingAt>[1]) => swingAt({ spinType: 'none' }, { planeZ: 1.6, ...sw }, raw).after!;
+    expect(predictOutcome(hit({ forward: 5, left: true }), raw)).toBe('in');
+    expect(predictOutcome(hit({ forward: 5 }), raw)).toBe('long');
   });
 });
 
@@ -224,12 +226,13 @@ describe('aiming', () => {
     return { ball: r.after!, ...predictLanding(r.after!, P) };
   };
 
-  it('face yaw follows the swing path direction, scaled, clamped and faded in by speed', () => {
+  it('face yaw follows the swing path direction, scaled, clamped and faded in by forward speed', () => {
     const C = REF.controls;
     expect(aimYawDeg(vec3(0, 0, -3), C)).toBeCloseTo(0);
     expect(aimYawDeg(vec3(3, 0, -3), C)).toBeCloseTo(45 * C.aimYawGain); // 45° swing, full speed
     expect(aimYawDeg(vec3(-3, 0, -3), C)).toBeCloseTo(-45 * C.aimYawGain);
-    expect(Math.abs(aimYawDeg(vec3(30, 0, -0.1), C))).toBeCloseTo(C.maxYawDeg);
+    expect(Math.abs(aimYawDeg(vec3(60, 0, -3), C))).toBeCloseTo(C.maxYawDeg);
+    expect(Math.abs(aimYawDeg(vec3(30, 0, -0.1), C))).toBeLessThan(3); // mostly a sideways slide: face stays square
     expect(aimYawDeg(vec3(0.3, 0, -0.3), C)).toBeLessThan(aimYawDeg(vec3(3, 0, -3), C)); // slow → less
   });
 

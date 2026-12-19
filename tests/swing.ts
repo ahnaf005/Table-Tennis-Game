@@ -46,8 +46,10 @@ export interface SwingResult {
   hit: boolean;
   /** Ball right after the paddle contact. */
   after?: BallState;
-  /** Events after the hit (table/net/floor). */
+  /** Events after the hit (table/net/floor/ai). */
   eventsAfter: WorldEvent[];
+  /** Ball right after the AI's return, if it returned it. */
+  afterAi?: BallState;
 }
 
 /**
@@ -79,13 +81,14 @@ export function swingAt(
   const startZ = planeZ + swing.forward * swingT;
   const startX = cross.b.p.x - side * swingT - curve * CURVE_T;
   let w: World = initialWorld(P, ball);
-  w = { ...w, player: { ...w.player, p: { x: startX, y: cross.b.p.y, z: startZ } } };
+  w = { ...w, player: { ...w.player, p: { x: startX, y: cross.b.p.y, z: startZ }, handX: startX, handZ: startZ } };
 
   const sens = P.controls.sensitivity;
   const startStep = Math.round((cross.t - swingT) / dt);
   const endStep = Math.round((cross.t + 0.1) / dt);
   const curveStep = Math.round((cross.t - CURVE_T) / dt);
   let after: BallState | undefined;
+  let afterAi: BallState | undefined;
   const eventsAfter: WorldEvent[] = [];
   for (let i = 0; i < endStep + 2 / dt; i++) {
     const swinging = i >= startStep && i < endStep;
@@ -95,13 +98,14 @@ export function swingAt(
       wheel: 0,
       left: !!swing.left,
       right: !!swing.right,
-      assistY: predictHitHeight(w.ball, P, w.player.p.z, w.bouncedNear, w.player.swing.z, [P.controls.zMin, P.controls.zMax]),
+      assistY: predictHitHeight(w.ball, P, w.player.p.z, w.bouncedNear, w.player.swing.z, [P.paddle.minZ, P.paddle.maxZ]),
     };
     const r = stepWorld(w, input, P);
     w = r.world;
     if (after) eventsAfter.push(...r.events);
-    else if (r.events.some((e) => e.kind === 'paddle')) after = w.ball;
+    if (after && !afterAi && r.events.some((e) => e.kind === 'ai')) afterAi = w.ball;
+    else if (!after && r.events.some((e) => e.kind === 'paddle')) after = w.ball; // the first hit only
     if (after && eventsAfter.some((e) => e.kind === 'floor')) break;
   }
-  return { hit: !!after, after, eventsAfter };
+  return { hit: !!after, after, eventsAfter, afterAi };
 }

@@ -145,7 +145,21 @@ export function setLinePoints(line: THREE.Line, pts: readonly { x: number; y: nu
  * Paddle: a blade whose local +z axis is the face normal (toward the opponent).
  * The red rubber is on the back (-z) so the player sees it from the camera.
  */
-export function createPaddle(): THREE.Group {
+export interface PaddleLook {
+  /** Rubber color on the side the face normal points to, and on the other side. */
+  normalSide: number;
+  otherSide: number;
+  opacity: number;
+}
+
+/** The player's paddle: see-through, red side toward the camera. */
+export const playerPaddleLook = (): PaddleLook => ({
+  normalSide: R.paddleBack,
+  otherSide: R.paddleFace,
+  opacity: R.paddleOpacity,
+});
+
+export function createPaddle(look: PaddleLook = playerPaddleLook()): THREE.Group {
   const { radius: r, thickness: t } = config.paddle;
   const group = new THREE.Group();
   const mat = (color: number) =>
@@ -153,12 +167,12 @@ export function createPaddle(): THREE.Group {
       color,
       roughness: 0.7,
       transparent: true,
-      opacity: R.paddleOpacity,
-      depthWrite: false,
+      opacity: look.opacity,
+      depthWrite: look.opacity >= 1,
     });
-  const face = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mat(R.paddleBack));
+  const face = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mat(look.normalSide));
   face.position.z = t / 2;
-  const back = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mat(R.paddleFace));
+  const back = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mat(look.otherSide));
   back.position.z = -t / 2;
   back.rotation.y = Math.PI;
   const edge = new THREE.Mesh(new THREE.CylinderGeometry(r, r, t, 40, 1, true), mat(0xc9a66b));

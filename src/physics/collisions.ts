@@ -171,23 +171,25 @@ export function collidePaddle(
   const offset = addScaled(q, n, -dot(q, n));
   if (length(offset) > hitRadius) return null;
 
-  // Response in the paddle frame: relative velocity, face normal toward the ball.
   const nn = scale(n, side);
-  let rel = vRel;
-  // Swept contact says they met; make sure the response treats it as approaching
-  // (position follows the mouse directly, velocity is smoothed, so they can disagree).
+  const out = hitResponse(ball1, nn, to.v, P);
+  return { ball: { ...out, p: add(add(to.p, offset), scale(nn, R + 1e-4)) }, offset };
+}
+
+/**
+ * Ball velocity and spin after a paddle hit, computed in the paddle frame.
+ * `nn` is the face normal pointing toward the ball, `paddleV` the paddle velocity.
+ * Shared by the swept collision and by the AI's shot solver (same physics for both).
+ */
+export function hitResponse(ball: BallState, nn: Vec3, paddleV: Vec3, P: SimParams): BallState {
+  let rel = sub(ball.v, paddleV);
+  // Contact was detected, so treat it as approaching even if the velocities disagree
+  // (the player's position follows the mouse directly while velocity is smoothed).
   const minApproach = 0.1;
   const vn = dot(rel, nn);
   if (vn > -minApproach) rel = addScaled(rel, nn, -minApproach - vn);
 
   const { e, mu, grip } = P.paddle;
-  const out = bounce({ p: ball1.p, v: rel, w: ball1.w }, nn, e, mu, P, grip);
-  return {
-    ball: {
-      p: add(add(to.p, offset), scale(nn, R + 1e-4)),
-      v: add(out.v, to.v),
-      w: out.w,
-    },
-    offset,
-  };
+  const out = bounce({ p: ball.p, v: rel, w: ball.w }, nn, e, mu, P, grip);
+  return { p: ball.p, v: add(out.v, paddleV), w: out.w };
 }

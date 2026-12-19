@@ -2,6 +2,7 @@
 import { config, type MachineSpin } from '../config';
 import type { CameraView } from '../render/scene';
 import { configDiff } from './configDiff';
+import { PRESETS as AI_PRESETS, type AiPreset, type Difficulty } from '../ai/difficulty';
 
 /** Defaults as loaded, before any slider moves (for 'copy changed values'). */
 const DEFAULTS = structuredClone(config);
@@ -53,6 +54,31 @@ interface SliderDef<T> {
 }
 const defs = <T,>(obj: T, list: SliderDef<T>[]) => ({ obj, list });
 
+/** Sliders shared by every AI difficulty preset. */
+const aiPresetSliders = (): SliderDef<AiPreset>[] => [
+  { key: 'reactionDelay', label: 'reaction (s)', min: 0, max: 0.5, step: 0.01 },
+  { key: 'maxSpeed', label: 'move speed', min: 0.5, max: 6, step: 0.1 },
+  { key: 'maxAccel', label: 'move accel', min: 5, max: 60, step: 1 },
+  { key: 'predictionErrorStd', label: 'read error (m)', min: 0, max: 0.2, step: 0.005 },
+  { key: 'aimErrorStd', label: 'aim error (m)', min: 0, max: 0.4, step: 0.01 },
+  { key: 'blockMin', label: 'block min (m/s)', min: 0.5, max: 10, step: 0.25 },
+  { key: 'blockMax', label: 'block max', min: 0.5, max: 10, step: 0.25 },
+  { key: 'driveMin', label: 'drive min', min: 0.5, max: 10, step: 0.25 },
+  { key: 'driveMax', label: 'drive max', min: 0.5, max: 10, step: 0.25 },
+  { key: 'topspinMin', label: 'topspin min', min: 0.5, max: 10, step: 0.25 },
+  { key: 'topspinMax', label: 'topspin max', min: 0.5, max: 10, step: 0.25 },
+  { key: 'smashMin', label: 'smash min', min: 0.5, max: 10, step: 0.25 },
+  { key: 'smashMax', label: 'smash max', min: 0.5, max: 10, step: 0.25 },
+  { key: 'topspinShare', label: 'topspin share', min: 0, max: 1, step: 0.05 },
+  { key: 'spinScale', label: 'spin amount', min: 0, max: 1.5, step: 0.05 },
+  { key: 'dropShare', label: 'drop shot share', min: 0, max: 1, step: 0.05 },
+  { key: 'dropMin', label: 'drop min (m/s)', min: 0.2, max: 4, step: 0.1 },
+  { key: 'dropMax', label: 'drop max', min: 0.2, max: 4, step: 0.1 },
+  { key: 'refineErrorFactor', label: 'late read error ×', min: 0, max: 1, step: 0.05 },
+  { key: 'targetDepth', label: 'target depth', min: 0.3, max: 1.3, step: 0.05 },
+  { key: 'targetSpread', label: 'target spread ±x', min: 0, max: 0.7, step: 0.05 },
+];
+
 /** Live sliders, bound directly to the config sections (read every step). */
 const SECTIONS = () => [
   {
@@ -67,13 +93,48 @@ const SECTIONS = () => [
     ]),
   },
   {
+    title: 'AI (Medium)',
+    open: false,
+    ...defs(config.ai.presets.medium, aiPresetSliders()),
+  },
+  {
+    title: 'AI (Hard)',
+    open: false,
+    ...defs(config.ai.presets.hard, aiPresetSliders()),
+  },
+  {
+    title: 'AI shots (all levels)',
+    open: false,
+    ...defs(config.ai, [
+      { key: 'smashHeight', label: 'smash above (m)', min: 0.15, max: 0.8, step: 0.01 },
+      { key: 'blockSpeed', label: 'block above (m/s)', min: 4, max: 20, step: 0.5 },
+      { key: 'loopBackspin', label: 'loop backspin >', min: 0, max: 300, step: 5 },
+      { key: 'brushBlock', label: 'brush block', min: -0.5, max: 1.5, step: 0.05 },
+      { key: 'brushDrive', label: 'brush drive', min: -0.5, max: 1.5, step: 0.05 },
+      { key: 'brushTopspin', label: 'brush topspin', min: -0.5, max: 1.5, step: 0.05 },
+      { key: 'brushSmash', label: 'brush smash', min: -0.5, max: 1.5, step: 0.05 },
+      { key: 'brushDrop', label: 'brush drop', min: -1.5, max: 0.5, step: 0.05 },
+      { key: 'dropFromZ', label: 'drop if met z ≥', min: -2, max: -0.2, step: 0.05 },
+      { key: 'dropMaxSpeed', label: 'drop if ball <', min: 1, max: 12, step: 0.5 },
+      { key: 'dropDepth', label: 'drop depth (m)', min: 0.15, max: 0.8, step: 0.05 },
+      { key: 'netClearMin', label: 'net clear min', min: 0, max: 0.3, step: 0.01 },
+      { key: 'netClearMax', label: 'net clear max', min: 0.05, max: 0.6, step: 0.01 },
+      { key: 'bounceMin', label: 'bounce min (m)', min: 0, max: 0.4, step: 0.01 },
+      { key: 'bounceMax', label: 'bounce max (m)', min: 0.15, max: 0.8, step: 0.01 },
+      { key: 'errSpeedGain', label: 'err × speed', min: 0, max: 0.5, step: 0.01 },
+      { key: 'errSpinGain', label: 'err × spin', min: 0, max: 1, step: 0.01 },
+      { key: 'errMoveGain', label: 'err × move', min: 0, max: 2, step: 0.05 },
+      { key: 'swingDist', label: 'backswing (m)', min: 0.1, max: 1, step: 0.05 },
+    ]),
+  },
+  {
     title: 'Paddle',
     open: false,
     ...defs(config.paddle, [
       { key: 'e', label: 'e (rubber)', min: 0.5, max: 1, step: 0.01 },
       { key: 'mu', label: 'μ (rubber)', min: 0, max: 1.5, step: 0.05 },
       { key: 'grip', label: 'grip', min: 0.5, max: 2, step: 0.05 },
-      { key: 'hitRadius', label: 'hit radius', min: 0.08, max: 0.2, step: 0.005 },
+      { key: 'hitRadius', label: 'hit radius', min: 0.08, max: 0.3, step: 0.005 },
     ]),
   },
   {
@@ -92,6 +153,10 @@ const SECTIONS = () => [
       { key: 'sliceOpenDeg', label: 'slice open °', min: 0, max: 50, step: 1 },
       { key: 'baseHeight', label: 'base height', min: 0.05, max: 0.4, step: 0.01 },
       { key: 'heightTau', label: 'height τ', min: 0.01, max: 0.2, step: 0.01 },
+      { key: 'maxSwingSpeed', label: 'swing cap (m/s)', min: 2, max: 15, step: 0.5 },
+      { key: 'riskFreeSpeed', label: 'risk-free below', min: 0, max: 8, step: 0.25 },
+      { key: 'riskDegPerMps', label: 'risk °/(m/s)', min: 0, max: 5, step: 0.1 },
+      { key: 'riskDegPer100Spin', label: 'risk °/100 spin', min: 0, max: 3, step: 0.1 },
     ]),
   },
   {
@@ -102,6 +167,11 @@ const SECTIONS = () => [
       { key: 'height', label: 'height follow', min: 0, max: 1, step: 0.05 },
       { key: 'aimMaxDeg', label: 'aim fix max °', min: 0, max: 25, step: 1 },
       { key: 'maxLift', label: 'max lift', min: 0, max: 4, step: 0.1 },
+      { key: 'maxDrop', label: 'max drop (long)', min: 0, max: 4, step: 0.1 },
+      { key: 'maxPace', label: 'max pace change', min: 0, max: 0.6, step: 0.05 },
+      { key: 'reachMax', label: 'reach pull (m)', min: 0, max: 0.4, step: 0.01 },
+      { key: 'maxSideDeg', label: 'max sideways °', min: 10, max: 80, step: 1 },
+      { key: 'forwardMaxDeg', label: 'forward fix max °', min: 0, max: 180, step: 5 },
     ]),
   },
   {
@@ -112,6 +182,7 @@ const SECTIONS = () => [
       { key: 'tableMu', label: 'μ (table)', min: 0, max: 0.8, step: 0.01 },
       { key: 'kd', label: 'k_d (drag)', min: 0, max: 0.4, step: 0.005 },
       { key: 'km', label: 'k_m (Magnus)', min: 0, max: 0.02, step: 0.0005 },
+      { key: 'magnusMaxG', label: 'Magnus max (g)', min: 0.1, max: 3, step: 0.05 },
       { key: 'kw', label: 'k_ω (spin decay)', min: 0, max: 2, step: 0.05 },
       { key: 'netE', label: 'e (net)', min: 0, max: 0.8, step: 0.01 },
       { key: 'netDamping', label: 'net damping', min: 0, max: 1, step: 0.05 },
@@ -137,6 +208,8 @@ export interface DebugPanel {
   state: DebugState;
   /** Update the live readout line. */
   setReadout(text: string): void;
+  /** Update the telemetry summary. */
+  setTelemetry(text: string): void;
 }
 
 const VIEWS: readonly CameraView[] = ['player', 'side', 'top'];
@@ -144,9 +217,12 @@ const VIEWS: readonly CameraView[] = ['player', 'side', 'top'];
 export interface DebugCallbacks {
   onLaunch(): void;
   onView(view: CameraView): void;
+  onResetTelemetry(): void;
+  /** Text for the telemetry Copy button (summary + recent records). */
+  telemetryText(): string;
 }
 
-export function createDebugPanel(parent: HTMLElement, { onLaunch, onView }: DebugCallbacks): DebugPanel {
+export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onResetTelemetry, telemetryText }: DebugCallbacks): DebugPanel {
   const state: DebugState = {
     launch: structuredClone(PRESETS.Topspin),
     showPrediction: false,
@@ -248,13 +324,50 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView }: Debu
             checkbox('machine on', config.machine, 'enabled'),
             row('spin type', select(MACHINE_SPINS, config.machine.spinType, (v) => (config.machine.spinType = v))),
           ]
-        : [];
+        : obj === config.ai.presets.medium
+          ? [
+              checkbox('AI on', config.ai, 'enabled'),
+              row(
+                'difficulty',
+                select(Object.keys(AI_PRESETS) as Difficulty[], config.ai.difficulty, (v) => (config.ai.difficulty = v)),
+              ),
+            ]
+          : [];
     return section(title, open, ...extra, ...list.map((d) => slider(obj, d as SliderDef<typeof obj>)));
   });
 
   // --- View ---
   const timeScale = slider(state, { key: 'timeScale', label: 'time scale', min: 0.05, max: 1, step: 0.05 });
   const readout = el('pre', { className: 'readout' });
+
+  // --- Telemetry ---
+  const telemetryOut = el('pre', { className: 'readout telemetry-out' });
+  const copyTelBtn = el(
+    'button',
+    {
+      onclick: async () => {
+        copyTelBtn.blur();
+        try {
+          await navigator.clipboard.writeText(telemetryText());
+          copyTelBtn.textContent = 'Copied ✓';
+        } catch {
+          copyTelBtn.textContent = 'Copy blocked: select the text';
+        }
+        setTimeout(() => (copyTelBtn.textContent = 'Copy'), 1500);
+      },
+    },
+    'Copy',
+  );
+  const resetBtn = el(
+    'button',
+    {
+      onclick: () => {
+        resetBtn.blur();
+        onResetTelemetry();
+      },
+    },
+    'Reset stats',
+  );
 
   // --- Copy changed values ---
   const copyOut = el('pre', { className: 'readout copy-out' });
@@ -283,6 +396,13 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView }: Debu
   root.append(
     el('div', { className: 'row' }, copyBtn),
     copyOut,
+    section(
+      'Telemetry',
+      true,
+      checkbox('on (log shots + points to console)', config.debug, 'telemetry'),
+      telemetryOut,
+      el('div', { className: 'row' }, copyTelBtn, resetBtn),
+    ),
     ...tuning,
     section(
       'Sandbox launch',
@@ -318,5 +438,12 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView }: Debu
     }
   });
 
-  return { state, setReadout: (t) => (readout.textContent = t) };
+  return {
+    state,
+    setReadout: (t) => (readout.textContent = t),
+    // Only rewrite on change: rewriting every frame would clear a text selection.
+    setTelemetry: (t) => {
+      if (telemetryOut.textContent !== t) telemetryOut.textContent = t;
+    },
+  };
 }

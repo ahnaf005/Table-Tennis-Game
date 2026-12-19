@@ -15,10 +15,17 @@ export type SimParams = Pick<Config, 'physics' | 'table' | 'net' | 'ball' | 'pad
 
 export const ballState = (p: Vec3, v: Vec3 = vec3(), w: Vec3 = vec3()): BallState => ({ p, v, w });
 
-/** Acceleration from gravity, quadratic drag and Magnus lift. */
+/**
+ * Acceleration from gravity, quadratic drag and Magnus lift. Magnus is
+ * km·(ω × v) for small spins and saturates smoothly at magnusMaxG·g (tanh), like a
+ * real lift coefficient: huge spins can't make a ball float or dive unrealistically.
+ */
 export function flightAccel(b: BallState, P: SimParams['physics']): Vec3 {
   const drag = scale(b.v, -P.kd * length(b.v));
-  const magnus = scale(cross(b.w, b.v), P.km);
+  const wv = cross(b.w, b.v);
+  const wvLen = length(wv);
+  const cap = P.magnusMaxG * P.gravity;
+  const magnus = wvLen > 1e-12 && cap > 0 ? scale(wv, (cap * Math.tanh((P.km * wvLen) / cap)) / wvLen) : scale(wv, P.km);
   return vec3(drag.x + magnus.x, drag.y + magnus.y - P.gravity, drag.z + magnus.z);
 }
 

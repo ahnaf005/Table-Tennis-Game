@@ -173,6 +173,13 @@ canvas {
   letter-spacing: 0.06em;
   color: #8f9bb3;
 }
+.debug .telemetry-out {
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+  cursor: text;
+}
 .debug .copy-out {
   max-height: 160px;
   overflow: auto;

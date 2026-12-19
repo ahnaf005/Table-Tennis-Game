@@ -1,4 +1,4 @@
-// Plain-DOM HUD: pause overlay, stroke/face indicator, ball spin, last shot result.
+// Plain-DOM HUD: pause overlay, rally count, stroke/face indicator, ball spin, last shot result.
 import type { Stroke } from '../input/paddleControl';
 import type { SpinInfo } from '../game/spin';
 
@@ -20,6 +20,9 @@ export interface HudState {
   assist: number;
   spin: SpinInfo;
   lastShot: LastShot | null;
+  /** Hits by either side in the current rally, and the best so far. */
+  rally: number;
+  bestRally: number;
 }
 
 export interface Hud {
@@ -58,6 +61,7 @@ export function createHud(parent: HTMLElement): Hud {
           ` · ${s.lastShot.speed.toFixed(1)} m/s → <b class="res ${s.lastShot.result.replace(' ', '-')}">${s.lastShot.result.toUpperCase()}</b>`
         : '-';
       const html =
+        `<div><label>Rally</label><b>${s.rally}</b> <small>(best ${s.bestRally})</small></div>` +
         `<div><label>Stroke</label><b>${STROKE_LABEL[s.stroke]}</b></div>` +
         `<div><label>Face</label>${deg(s.faceDeg)} <small>(wheel ${deg(s.wheelDeg)})</small></div>` +
         `<div><label>Aim</label>${Math.abs(s.yawDeg) < 1 ? 'straight' : `${Math.abs(s.yawDeg).toFixed(0)}° ${s.yawDeg > 0 ? '→' : '←'}`}</div>` +
