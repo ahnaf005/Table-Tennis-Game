@@ -45,7 +45,7 @@ describe('AI prediction', () => {
     expect(c).not.toBeNull();
     expect(c.dtBounce).toBeGreaterThan(0);
     expect(c.dt).toBeGreaterThan(c.dtBounce);
-    expect(c.ball.p.z).toBeLessThanOrEqual(P.ai.zNear);
+    expect(c.ball.p.z).toBeLessThanOrEqual(-aiPreset(P).reach);
     expect(c.ball.p.z).toBeGreaterThanOrEqual(P.ai.zFar);
     expect(c.ball.p.y).toBeGreaterThanOrEqual(P.ai.minContactY);
   });
@@ -164,8 +164,7 @@ describe('AI positioning', () => {
   }
 
   it('does not reach into the court near the net: same depth limit as the player', () => {
-    expect(P.ai.netGap).toBe(P.paddle.minZ);
-    expect(P.ai.zNear).toBe(-P.paddle.minZ);
+    expect(aiPreset(P).reach).toBe(P.paddle.minZ);
     // Lands ~0.4 m behind the net: the AI may only meet it once it has come back to its end line.
     for (const ball of [ballState(vec3(0, 0.3, 0.9), vec3(0, 1.5, -3)), ballState(vec3(0.3, 0.25, 0.6), vec3(-0.5, 1, -2.2))]) {
       const c = predictContact(ball, P);
@@ -177,11 +176,11 @@ describe('AI positioning', () => {
   it('never crosses its net gap or dips into the table, and clamped motion gives no speed', () => {
     for (const ball of [ballState(vec3(0, 0.3, 0.9), vec3(0, 1.5, -3)), ballState(vec3(0.3, 0.25, 0.6), vec3(-0.5, 1, -2.2)), legal(0, 0, -6)]) {
       for (const a of trace(ball).states) {
-        expect(a.p.z).toBeLessThanOrEqual(-P.ai.netGap + 1e-9);
+        expect(a.p.z).toBeLessThanOrEqual(-aiPreset(P).reach + 1e-9);
         expect(Math.abs(a.p.x)).toBeLessThanOrEqual(P.ai.xRange + 1e-9);
         if (Math.abs(a.p.z) < P.table.length / 2 && Math.abs(a.p.x) < P.table.width / 2)
           expect(a.p.y).toBeGreaterThanOrEqual(P.ai.minPaddleY - 1e-9);
-        if (a.p.z >= -P.ai.netGap - 1e-9) expect(a.u.z).toBeLessThanOrEqual(0);
+        if (a.p.z >= -aiPreset(P).reach - 1e-9) expect(a.u.z).toBeLessThanOrEqual(0);
       }
     }
   });

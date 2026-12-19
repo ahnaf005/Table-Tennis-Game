@@ -72,7 +72,7 @@ describe('telemetry', () => {
   });
 
   it('a drop shot that bounces twice right behind the net is OUT_OF_REACH', () => {
-    // Both bounces land within zNear of the net, where the AI's paddle can't go.
+    // Both bounces land within the AI.s reach line, where the AI's paddle can't go.
     const short = ballState(vec3(0, 0.2, 0.02), vec3(0, 0, -0.5));
     const rs = launchAt(short, P);
     expect(shots(rs)[0].intercept).toBeNull(); // the AI never found a contact

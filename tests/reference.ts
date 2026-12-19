@@ -60,7 +60,16 @@ export function reference(patch: (c: Config) => void = () => {}): Config {
     dropShare: 0,
     targetDepth: 0.8,
     targetSpread: 0.3,
+    // M5 level traits off: mechanics tests see a plain, error-free AI that stays behind its end line.
+    awayShare: 0,
+    depthVary: 0,
+    spinVary: 0,
+    smashHeight: 0.35,
+    spinRead: 1,
+    unforcedError: 0,
+    reach: 1.2,
   };
+  Object.assign(c.ai, { blunderPitchDeg: 12 });
   patch(c);
   return c;
 }

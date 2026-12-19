@@ -107,7 +107,7 @@ Stop at the end of each milestone for playtesting.
   - [x] Player side: soft-capped swing speed, risk on hard hits, depth assist (long/net), reach assist; Medium/Hard split
   - [x] Volley/obstruction rule; returns always head toward the opponent (square face when sliding sideways, forward assist).
     Paddle reach over the table tried and dropped after playtest (paddle stays behind z = 1.2); AI drop shots built but off (dropShare 0).
-- [ ] **M4 Rules and states:** serving, scoring, faults, state machine, HUD, menu.
+- [x] **M4 Rules and states:** serving, scoring, faults, state machine, HUD, menu.
   *Accept:* a full game to 11 is playable with correct serve rotation and fault calls.
   - [x] Referee in rules.ts (toss missed, serve faults, let, net, out, not returned, volley, double hit) + scoring, serve rotation (every 2, every point from 10–10), best of 1/3/5
   - [x] Serving: toss with left click, ball held in front of the paddle behind the end line; serve assist (clean and returnable); AI serves (solved swing, same paddle physics) and receives serves
@@ -115,6 +115,11 @@ Stop at the end of each milestone for playtesting.
   - [x] HUD scoreboard (server marker, games, serve prompt), menu (difficulty, match length, assist, sensitivity)
 - [ ] **M5 Difficulty:** all three presets, shot selection, spin reading, smashes.
   *Accept:* Easy is beatable by a beginner, Hard is clearly challenging, and they feel different, not only faster.
+  - [x] Easy preset; menu order Easy / Medium / Hard; every level's traits live in the debug panel (AI (Easy|Medium|Hard))
+  - [x] Per-level smash height (Easy never), spin reading (scales the spin the AI solves its shot for), unforced errors (face off by ±blunderPitchDeg)
+  - [x] Target strategy: spread, aim away from the player (awayShare), depth variation; spin variation per shot (spinVary)
+  - [x] Per-level AI reach (playtest decision): Easy stays behind 1.2 m like the player, Medium steps in to 0.9 m, Hard to 0.6 m; the player's paddle is unchanged
+  - [x] Tests: traits step up by level, reach per level on short balls, spin misread, targets, unforced errors, levels compared on 90 balls
 - [ ] **M6 Polish:** sounds (paddle and table hits, pitched by speed), hit-quality feedback, settings saved to localStorage (wrapped in try/catch), responsive canvas, performance check (60 fps on a mid-range laptop).
 
 ## 9. Non-goals (for now)

@@ -216,12 +216,9 @@ export const config = {
     ready: { x: 0, y: 0.2, z: -1.77 },
     /** The ready x leans toward the x the player last hit from (fraction of it). */
     readyBias: 0.3,
-    /** Contact depth range: from just inside the end line (zNear, mirrors the player's paddle.minZ) to ~1 m behind it (zFar). */
-    zNear: -1.2,
+    /** Contact depth range: from the level's reach (preset.reach, how close to the net it may come) to ~1 m behind
+     *  the end line (zFar). Paddle reach: |x| ≤ xRange, center ≥ minPaddleY over the table. */
     zFar: -2.4,
-    /** Paddle reach: never closer than netGap to the net plane (same as the player's minZ: neither side reaches into
-     *  the court), |x| ≤ xRange, center ≥ minPaddleY over the table. */
-    netGap: 1.2,
     xRange: 1.1,
     minPaddleY: 0.04,
     /** Re-predict the incoming ball this often (s) until the shot is solved, and once right after its bounce. */
@@ -254,9 +251,10 @@ export const config = {
     maxYawDeg: 35,
     solveIterations: 6,
     solveTolerance: 0.12,
-    /** Shot choice: smash a ball met at least this high (m); block one at least this fast (m/s);
-     *  loop (topspin) backspin above loopBackspin (rad/s). Speed ranges per shot type are per difficulty. */
-    smashHeight: 0.35,
+    /** Unforced error (preset.unforcedError): the face is this far off (deg), open (long) or closed (net). */
+    blunderPitchDeg: 12,
+    /** Shot choice: block a ball at least this fast (m/s); loop (topspin) backspin above loopBackspin (rad/s).
+     *  Smash height and speed ranges per shot type are per difficulty. */
     blockSpeed: 10,
     loopBackspin: 60,
     /** Vertical brush per shot type, as a fraction of the forward swing (+ = topspin). */

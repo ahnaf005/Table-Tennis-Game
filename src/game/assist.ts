@@ -212,7 +212,7 @@ export function predictHitPoint(
 /**
  * Serve assist: a player's serve that wouldn't bounce once on their own half and
  * then on the AI's half (or would clip the net), or that the AI couldn't reach
- * (it bounces twice before coming back to the AI's reach line, ai.netGap), gets
+ * (it bounces twice before coming back to the reach line of the AI's level), gets
  * a new vertical velocity (within ±serveVy·level of its own) in the middle of the
  * nearest window of values that serve cleanly and returnably, keeping its pace
  * if it can, else easing or adding pace (up to servePace·level). Failing a
@@ -259,7 +259,7 @@ const SERVE_MIN_PACE = 0.4;
 type ServeClass = 'short' | 'long' | 'steep' | 'clean' | 'ok';
 
 function serveClass(b: BallState, P: SimParams & Pick<Config, 'ai' | 'assist'>): ServeClass {
-  const f = predictServe(b, 1, P, P.ai.netGap);
+  const f = predictServe(b, 1, P, P.ai.presets[P.ai.difficulty].reach);
   if (!f.legal) return f.net || (f.end !== null && f.end.z > 0) ? 'short' : 'long';
   if (f.net) return 'short'; // a let
   if (f.own && b.p.z - f.own.z < P.assist.serveBounceGap) return 'steep';

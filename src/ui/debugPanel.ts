@@ -77,6 +77,13 @@ const aiPresetSliders = (): SliderDef<AiPreset>[] => [
   { key: 'refineErrorFactor', label: 'late read error ×', min: 0, max: 1, step: 0.05 },
   { key: 'targetDepth', label: 'target depth', min: 0.3, max: 1.3, step: 0.05 },
   { key: 'targetSpread', label: 'target spread ±x', min: 0, max: 0.7, step: 0.05 },
+  { key: 'awayShare', label: 'aim away share', min: 0, max: 1, step: 0.05 },
+  { key: 'depthVary', label: 'depth vary ±', min: 0, max: 0.4, step: 0.05 },
+  { key: 'spinVary', label: 'spin vary ±', min: 0, max: 1, step: 0.05 },
+  { key: 'smashHeight', label: 'smash above (m)', min: 0.15, max: 1.5, step: 0.01 },
+  { key: 'spinRead', label: 'spin read', min: 0, max: 1, step: 0.05 },
+  { key: 'unforcedError', label: 'unforced error', min: 0, max: 0.3, step: 0.005 },
+  { key: 'reach', label: 'reach: net gap (m)', min: 0.3, max: 1.4, step: 0.05 },
 ];
 
 /** Live sliders, bound directly to the config sections (read every step). */
@@ -93,6 +100,11 @@ const SECTIONS = () => [
     ]),
   },
   {
+    title: 'AI (Easy)',
+    open: false,
+    ...defs(config.ai.presets.easy, aiPresetSliders()),
+  },
+  {
     title: 'AI (Medium)',
     open: false,
     ...defs(config.ai.presets.medium, aiPresetSliders()),
@@ -106,7 +118,7 @@ const SECTIONS = () => [
     title: 'AI shots (all levels)',
     open: false,
     ...defs(config.ai, [
-      { key: 'smashHeight', label: 'smash above (m)', min: 0.15, max: 0.8, step: 0.01 },
+      { key: 'blunderPitchDeg', label: 'unforced error face (°)', min: 0, max: 30, step: 1 },
       { key: 'blockSpeed', label: 'block above (m/s)', min: 4, max: 20, step: 0.5 },
       { key: 'loopBackspin', label: 'loop backspin >', min: 0, max: 300, step: 5 },
       { key: 'brushBlock', label: 'brush block', min: -0.5, max: 1.5, step: 0.05 },
@@ -349,7 +361,7 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
             checkbox('machine on', config.machine, 'enabled'),
             row('spin type', select(MACHINE_SPINS, config.machine.spinType, (v) => (config.machine.spinType = v))),
           ]
-        : obj === config.ai.presets.medium
+        : obj === config.ai.presets.easy
           ? [
               checkbox('AI on', config.ai, 'enabled'),
               row(

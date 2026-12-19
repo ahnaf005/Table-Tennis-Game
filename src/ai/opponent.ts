@@ -37,6 +37,8 @@ export interface AiPlan {
   wrist: boolean;
   /** This plan is the AI's serve. */
   serve?: boolean;
+  /** Unforced error: the face is off by this many degrees of pitch (0 = a clean shot). */
+  blunder?: number;
 }
 
 export interface AiState {
@@ -119,7 +121,7 @@ export interface ContactOptions {
 
 /**
  * Where and when the AI will hit the ball. Candidates are every point of the
- * path after one bounce on the AI's half, inside its reach (zNear…zFar, |x| ≤
+ * path after one bounce on the AI's half, inside its reach (−preset.reach…zFar, |x| ≤
  * xRange, at least minContactY high). Preference: the top of the bounce, then
  * later points (stepping back and taking it as it falls), then earlier points
  * on the rise. The first one it can reach in time wins; if none, the one it is
@@ -129,6 +131,7 @@ export interface ContactOptions {
 export function predictContact(ball: BallState, P: Config, opts: ContactOptions = {}, maxSeconds = 2): Contact | null {
   if (ball.v.z >= 0 && !opts.bounced) return null;
   const A = P.ai;
+  const zNear = -aiPreset(P).reach;
   const dt = P.physics.dt;
   const cands: Contact[] = [];
   let peak = -1;
@@ -154,7 +157,7 @@ export function predictContact(ball: BallState, P: Config, opts: ContactOptions 
     if (!bounced && c.v.z > 0) return null; // bounced back off the net
     if (bounced) {
       if (c.p.z < A.zFar) break;
-      if (c.p.z <= A.zNear && c.p.y >= A.minContactY && Math.abs(c.p.x) <= A.xRange) {
+      if (c.p.z <= zNear && c.p.y >= A.minContactY && Math.abs(c.p.x) <= A.xRange) {
         if (peak < 0 && c.v.y <= 0) peak = cands.length;
         cands.push({ dt: i * dt, dtBounce, ball: c });
       }
@@ -375,9 +378,9 @@ const BRUSH: Record<ShotType, (A: Config['ai']) => number> = {
   drop: (A) => A.brushDrop,
 };
 
-/** Swing velocity of a shot type at a speed and yaw: forward along the yaw, plus vertical brush. */
-export function swingVelocity(type: ShotType, speed: number, yawDeg: number, P: Config): Vec3 {
-  const brush = BRUSH[type](P.ai) * aiPreset(P).spinScale;
+/** Swing velocity of a shot type at a speed and yaw: forward along the yaw, plus vertical brush (× spin amount). */
+export function swingVelocity(type: ShotType, speed: number, yawDeg: number, P: Config, spin = aiPreset(P).spinScale): Vec3 {
+  const brush = BRUSH[type](P.ai) * spin;
   const fwd = speed / Math.hypot(1, brush); // |v| = speed including the brush
   return vec3(fwd * Math.sin(yawDeg * DEG), brush * fwd, fwd * Math.cos(yawDeg * DEG));
 }
@@ -392,9 +395,9 @@ export function shotOrder(incoming: BallState, preset: AiPreset, u01: number, P:
   // Backspin for a ball coming toward the AI (−z): ω.x < 0 is backspin here.
   const backspin = -incoming.w.x;
   const speed = length(incoming.v);
-  const canDrop = incoming.p.z >= A.dropFromZ && speed <= A.dropMaxSpeed && incoming.p.y < A.smashHeight;
+  const canDrop = incoming.p.z >= A.dropFromZ && speed <= A.dropMaxSpeed && incoming.p.y < preset.smashHeight;
   const first: ShotType =
-    incoming.p.y >= A.smashHeight && speed < A.blockSpeed
+    incoming.p.y >= preset.smashHeight && speed < A.blockSpeed
       ? 'smash'
       : speed >= A.blockSpeed
         ? 'block'
@@ -410,7 +413,8 @@ export function shotOrder(incoming: BallState, preset: AiPreset, u01: number, P:
  * Plan a shot: for each shot type in order, try a speed in its range (random,
  * then the slowest) and search the face to land on target. Keep the first
  * solution inside the net-clearance and bounce-height bands; if none is, the
- * least bad one (the AI is forced into a risky shot).
+ * least bad one (the AI is forced into a risky shot). `spin01` picks the spin
+ * amount within spinScale × (1 ± spinVary).
  */
 export function solveShot(
   incoming: BallState,
@@ -420,8 +424,10 @@ export function solveShot(
   u01 = 0.5,
   speed01 = 0.5,
   drop01 = 1,
+  spin01 = 0.5,
 ): Shot {
   const A = P.ai;
+  const spin = preset.spinScale * Math.max(0, 1 + preset.spinVary * (2 * spin01 - 1));
   let best: Shot | null = null;
   const score = (s: Shot) => s.err + 2 * s.outside;
   for (const type of shotOrder(incoming, preset, u01, P, drop01)) {
@@ -430,7 +436,7 @@ export function solveShot(
     const yaw0 = clamp(Math.atan2(tgt.x - incoming.p.x, tgt.z - incoming.p.z) / DEG / 2, -A.maxYawDeg, A.maxYawDeg);
     const [lo, hi] = speedRange(type, preset);
     for (const speed of [lo + (hi - lo) * speed01, lo]) {
-      const s = validate(incoming, searchFace(incoming, tgt, (yaw) => swingVelocity(type, speed, yaw, P), type === 'drop' ? A.dropPitchDeg : 0, yaw0, type, P), P);
+      const s = validate(incoming, searchFace(incoming, tgt, (yaw) => swingVelocity(type, speed, yaw, P, spin), type === 'drop' ? A.dropPitchDeg : 0, yaw0, type, P), P);
       if (s.land.in && s.err < A.solveTolerance && s.outside === 0) return s;
       if (!best || score(s) < score(best)) best = s;
     }
@@ -514,13 +520,16 @@ export function makePlan(
   let pitch = 0;
   let yaw = 0;
   let type: ShotType = 'drive';
+  let blunder = 0;
   if (refine) {
+    target = chooseTarget(ai.fromX, preset, u(), u(), u(), u());
     const aim = preset.aimErrorStd * k;
-    const tx = -preset.targetSpread + 2 * preset.targetSpread * u();
-    target = { x: tx + g(aim), z: preset.targetDepth + g(aim) };
-    // Solve from where the AI *thinks* the ball is (its estimate, error included).
-    const shot = solveShot({ ...pred.ball, p: contact }, target, preset, P, u(), u(), u());
-    n = shot.n;
+    target = { x: target.x + g(aim), z: target.z + g(aim) };
+    // Solve from where the AI *thinks* the ball is (its estimate, error included) and how it reads the spin.
+    const shot = solveShot(perceived({ ...pred.ball, p: contact }, preset), target, preset, P, u(), u(), u(), u());
+    const [b, s] = [u(), u()];
+    blunder = b < preset.unforcedError ? (s < 0.5 ? -1 : 1) * A.blunderPitchDeg : 0;
+    n = aiNormal(shot.pitch + blunder, shot.yaw);
     vSwing = shot.v;
     pitch = shot.pitch;
     yaw = shot.yaw;
@@ -539,9 +548,25 @@ export function makePlan(
     yaw,
     type,
     wrist: false,
+    blunder,
   };
   return { ...ai, rng, plan };
 }
+
+/**
+ * Where to aim on the player's half (before aim error): within ±targetSpread,
+ * or (awayShare) at the edge away from the player's last hit x; depth within
+ * targetDepth ± depthVary. The u's are uniform 0..1 draws.
+ */
+export function chooseTarget(fromX: number, preset: AiPreset, uAway: number, uSide: number, uX: number, uZ: number): Target {
+  const s = preset.targetSpread;
+  const side = fromX !== 0 ? -Math.sign(fromX) : uSide < 0.5 ? -1 : 1;
+  const x = uAway < preset.awayShare ? side * s : -s + 2 * s * uX;
+  return { x, z: preset.targetDepth + preset.depthVary * (2 * uZ - 1) };
+}
+
+/** The ball as the AI reads it: the spin scaled by how well this level reads spin. */
+export const perceived = (ball: BallState, preset: AiPreset): BallState => ({ ...ball, w: scale(ball.w, preset.spinRead) });
 
 /** The swing assumed before the shot is solved (reach estimates, coarse plans): a mid-range drive. */
 const defaultSwing = (preset: AiPreset, P: Config) => swingVelocity('drive', (preset.driveMin + preset.driveMax) / 2, 0, P);
@@ -591,7 +616,7 @@ const overTable = (p: Vec3, P: Config) => Math.abs(p.z) < P.table.length / 2 && 
 /** Keep a paddle point inside the AI's reach: behind the net gap, inside ±xRange, above the table. */
 export function clampReach(p: Vec3, P: Config): Vec3 {
   const A = P.ai;
-  const q = vec3(clamp(p.x, -A.xRange, A.xRange), p.y, Math.min(p.z, -A.netGap));
+  const q = vec3(clamp(p.x, -A.xRange, A.xRange), p.y, Math.min(p.z, -aiPreset(P).reach));
   return overTable(q, P) && q.y < A.minPaddleY ? { ...q, y: A.minPaddleY } : q;
 }
 
@@ -646,8 +671,9 @@ export function stepAi(ai0: AiState, ball: BallState, time: number, P: Config, b
     const p0 = ai.plan;
     const pred = predictPlanned(p0, ball, tBall, P, bounced, nearBounce);
     const vAt = capped(addScaled(ai.u, p0.vSwing, (p0.tContact - time + dt) / p0.T), A.maxSwingSpeed);
-    const shot = pred && solveFace(pred.ball, p0.target!, vAt, p0, P);
-    ai = { ...ai, plan: { ...p0, wrist: true, n: shot && shot.err < 1 ? shot.n : p0.n } };
+    const shot = pred && solveFace(perceived(pred.ball, preset), p0.target!, vAt, p0, P);
+    const n = shot && shot.err < 1 ? aiNormal(shot.pitch + (p0.blunder ?? 0), shot.yaw) : p0.n;
+    ai = { ...ai, plan: { ...p0, wrist: true, n } };
   }
 
   const plan = ai.plan;

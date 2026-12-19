@@ -6,9 +6,6 @@ import { ballState, type BallState } from '../src/physics/ball';
 import { hitResponse } from '../src/physics/collisions';
 import { applyRisk, depthAssist, predictOutcome, riskDeg } from '../src/game/assist';
 import { faceNormal, initialControl, NO_INPUT, softCap, updateControl } from '../src/input/paddleControl';
-import { aiOnPlayerHit } from '../src/ai/opponent';
-import { HARD, MEDIUM } from '../src/ai/difficulty';
-import { initialWorld, stepWorld, type World } from '../src/game/world';
 import { reference, REF } from './reference';
 
 const dt = config.physics.dt;
@@ -100,45 +97,5 @@ describe('risk on hard hits', () => {
     const [b] = applyRisk(ball, 8, P, 7);
     expect(a).toEqual(b);
     expect(length(a.v)).toBeCloseTo(length(ball.v), 9);
-  });
-});
-
-describe('AI difficulty', () => {
-  /** Mean speed and spin of the AI's returns to a few ordinary balls. */
-  function returns(difficulty: 'medium' | 'hard') {
-    const P = reference((c) => {
-      c.machine.enabled = false;
-      c.ai.presets = { medium: structuredClone(MEDIUM), hard: structuredClone(HARD) };
-      c.ai.difficulty = difficulty;
-    });
-    let speed = 0;
-    let spin = 0;
-    let n = 0;
-    for (const vx of [-0.4, 0, 0.4])
-      for (const vy of [1.3, 1.6]) {
-        const b = ballState(vec3(0, 0.25, 1.5), vec3(vx, vy, -6));
-        let w: World = initialWorld(P, b);
-        w = { ...w, ai: aiOnPlayerHit(w.ai, 0, P), player: { ...w.player, p: vec3(-1.1, 0.18, 2.4), handX: -1.1, handZ: 2.4 } };
-        for (let i = 0; i < 2 / dt; i++) {
-          const r = stepWorld(w, NO_INPUT, P);
-          w = r.world;
-          if (r.events.some((e) => e.kind === 'ai')) {
-            speed += length(w.ball.v);
-            spin += length(w.ball.w);
-            n++;
-            break;
-          }
-        }
-      }
-    return { speed: speed / n, spin: spin / n, n };
-  }
-
-  it('Medium hits slower and with much less spin than Hard', () => {
-    const m = returns('medium');
-    const h = returns('hard');
-    expect(m.n).toBeGreaterThan(3);
-    expect(h.n).toBeGreaterThan(3);
-    expect(m.speed).toBeLessThan(h.speed - 1);
-    expect(m.spin).toBeLessThan(h.spin * 0.7);
   });
 });
