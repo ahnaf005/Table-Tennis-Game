@@ -135,7 +135,7 @@ describe('AI returns', () => {
         }
         if (pending && r.events.some((e) => e.kind === 'table' && e.p.z > 0)) {
           hits++; // the mirrored "player" hit
-          w = { ...w, ball: pending, bouncedFar: false, bouncedNear: false, ai: aiOnPlayerHit({ ...w.ai, plan: null }, w.time, C, pending.p.x) };
+          w = { ...w, ball: pending, bouncedFar: false, bouncedNear: false, lastHitter: 'player', ai: aiOnPlayerHit({ ...w.ai, plan: null }, w.time, C, pending.p.x) };
           pending = null;
         }
       }

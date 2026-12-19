@@ -28,6 +28,9 @@ export function reference(patch: (c: Config) => void = () => {}): Config {
     maxDrop: 1.4,
     maxPace: 0.45,
     reachMax: 0.24,
+    serveVy: 3,
+    servePace: 1,
+    serveBounceGap: 0.3,
     maxSideDeg: 35,
     forwardMaxDeg: 180,
   });

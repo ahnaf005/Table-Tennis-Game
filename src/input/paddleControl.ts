@@ -17,6 +17,8 @@ export interface ControlInput {
   assistY: number | null;
   /** Predicted ball center x there, if any (reach assist). */
   assistX?: number | null;
+  /** Serving: toss the held ball this step (left button pressed). */
+  toss?: boolean;
 }
 
 export const NO_INPUT: ControlInput = {

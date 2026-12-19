@@ -5,6 +5,8 @@ export interface MouseFrame {
   dy: number;
   /** Wheel notches (+ = scrolled down). */
   wheel: number;
+  /** Left-button presses (serve toss). */
+  leftPresses: number;
 }
 
 export interface Mouse {
@@ -14,6 +16,8 @@ export interface Mouse {
   /** Take everything accumulated since the last call. */
   consume(): MouseFrame;
   onLockChange(cb: (locked: boolean) => void): void;
+  /** Ask for pointer lock (must be called from a user gesture, e.g. a button click). */
+  lock(): void;
 }
 
 /** Wheel deltaY per notch in pixel mode (browsers use ~100). */
@@ -23,6 +27,7 @@ export function createMouse(target: HTMLElement): Mouse {
   let dx = 0;
   let dy = 0;
   let wheel = 0;
+  let leftPresses = 0;
   let left = false;
   let right = false;
   let locked = false;
@@ -43,7 +48,10 @@ export function createMouse(target: HTMLElement): Mouse {
   });
   document.addEventListener('mousedown', (e) => {
     if (!locked) return;
-    if (e.button === 0) left = true;
+    if (e.button === 0) {
+      left = true;
+      leftPresses++;
+    }
     if (e.button === 2) right = true;
   });
   document.addEventListener('mouseup', (e) => {
@@ -72,10 +80,11 @@ export function createMouse(target: HTMLElement): Mouse {
       return locked;
     },
     consume() {
-      const f = { dx, dy, wheel };
-      dx = dy = wheel = 0;
+      const f = { dx, dy, wheel, leftPresses };
+      dx = dy = wheel = leftPresses = 0;
       return f;
     },
     onLockChange: (cb) => listeners.push(cb),
+    lock: () => target.requestPointerLock(),
   };
 }

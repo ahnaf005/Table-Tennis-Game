@@ -4,6 +4,7 @@ import { length, vec3 } from '../math/vec3';
 import { rngGauss, type RngState } from '../math/rng';
 import type { BallState, SimParams } from '../physics/ball';
 import { step } from '../physics/simulate';
+import { predictServe } from './rules';
 
 export type FlightOutcome =
   /** First table contact is on the far (opponent's, z < 0) half. */
@@ -206,4 +207,91 @@ export function predictHitPoint(
     b = r.ball;
   }
   return null;
+}
+
+/**
+ * Serve assist: a player's serve that wouldn't bounce once on their own half and
+ * then on the AI's half (or would clip the net), or that the AI couldn't reach
+ * (it bounces twice before coming back to the AI's reach line, ai.netGap), gets
+ * a new vertical velocity (within ±serveVy·level of its own) in the middle of the
+ * nearest window of values that serve cleanly and returnably, keeping its pace
+ * if it can, else easing or adding pace (up to servePace·level). Failing a
+ * returnable serve, it settles for a clean one. Returns the original if it is
+ * already fine or can't be fixed.
+ *
+ * The windows are found by a scan (the outcome isn't monotonic: a steep serve
+ * bounces near the end line and kicks up high), then their edges by bisection.
+ */
+export function serveAssist(ball: BallState, P: SimParams & Pick<Config, 'assist' | 'ai'>): BallState {
+  const a = P.assist;
+  if (a.level <= 0 || serveClass(ball, P) === 'ok') return ball;
+  const range = a.serveVy * a.level;
+  // Paces: the serve's own first, then slower / faster by up to servePace·level, in three steps each way.
+  const maxPace = a.servePace * a.level;
+  const paces = [1];
+  for (let k = 1; k <= 3 && maxPace > 0; k++)
+    for (const s of [1 - (k * maxPace) / 3, 1 + (k * maxPace) / 3]) if (s >= SERVE_MIN_PACE) paces.push(s);
+  const n = Math.max(2, Math.ceil((2 * range) / SERVE_SCAN_STEP));
+  let fallback: BallState | null = null;
+  for (const s of paces) {
+    const withVy = (vy: number) => ({ ...ball, v: vec3(ball.v.x * s, vy, ball.v.z * s) });
+    const at = (vy: number) => serveClass(withVy(vy), P);
+    const vys = Array.from({ length: n + 1 }, (_, k) => ball.v.y - range + (2 * range * k) / n);
+    const cls = vys.map(at);
+    const ok = serveWindow(vys, cls, 'ok', at, ball.v.y);
+    if (ok !== null) return withVy(ok);
+    if (!fallback) {
+      const clean = serveWindow(vys, cls, 'clean', at, ball.v.y);
+      if (clean !== null) fallback = withVy(clean);
+    }
+  }
+  return fallback ?? ball;
+}
+
+const SERVE_SCAN_STEP = 0.25; // m/s between scanned vertical velocities
+const SERVE_MIN_PACE = 0.4;
+
+/**
+ * short: net or twice on the own half; long: misses the own half or the far end;
+ * steep: its first bounce is so close to the server that it kicks back up into
+ * their paddle (a double hit); clean: in, but the AI can't reach it; ok.
+ */
+type ServeClass = 'short' | 'long' | 'steep' | 'clean' | 'ok';
+
+function serveClass(b: BallState, P: SimParams & Pick<Config, 'ai' | 'assist'>): ServeClass {
+  const f = predictServe(b, 1, P, P.ai.netGap);
+  if (!f.legal) return f.net || (f.end !== null && f.end.z > 0) ? 'short' : 'long';
+  if (f.net) return 'short'; // a let
+  if (f.own && b.p.z - f.own.z < P.assist.serveBounceGap) return 'steep';
+  return f.reach === null || f.reach < P.ai.minContactY ? 'clean' : 'ok';
+}
+
+/**
+ * Of the scanned values with class `want`, the run nearest `vy0`: its edges
+ * refined by bisection, and its middle returned. Null if no scanned value has it.
+ */
+function serveWindow(vys: number[], cls: ServeClass[], want: ServeClass, at: (vy: number) => ServeClass, vy0: number): number | null {
+  let best: [number, number] | null = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < vys.length; i++) {
+    if (cls[i] !== want || (i > 0 && cls[i - 1] === want)) continue;
+    let j = i;
+    while (j + 1 < vys.length && cls[j + 1] === want) j++;
+    const d = vy0 < vys[i] ? vys[i] - vy0 : vy0 > vys[j] ? vy0 - vys[j] : 0;
+    if (d < bestDist) [best, bestDist] = [[i, j], d];
+  }
+  if (!best) return null;
+  const [i, j] = best;
+  const edge = (bad: number, good: number) => {
+    let [b, g] = [bad, good];
+    for (let k = 0; k < 4; k++) {
+      const mid = (b + g) / 2;
+      if (at(mid) === want) g = mid;
+      else b = mid;
+    }
+    return g;
+  };
+  const lo = i > 0 ? edge(vys[i - 1], vys[i]) : vys[i];
+  const hi = j < vys.length - 1 ? edge(vys[j + 1], vys[j]) : vys[j];
+  return (lo + hi) / 2;
 }

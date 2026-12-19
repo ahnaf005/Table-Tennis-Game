@@ -160,6 +160,29 @@ const SECTIONS = () => [
     ]),
   },
   {
+    title: 'Match and serve',
+    open: false,
+    ...defs(config.game, [
+      { key: 'pointOverTime', label: 'point pause (s)', min: 0.3, max: 3, step: 0.1 },
+      { key: 'tossHeight', label: 'toss height', min: 0.1, max: 0.6, step: 0.02 },
+      { key: 'holdUp', label: 'ball above', min: 0, max: 0.35, step: 0.01 },
+      { key: 'holdForward', label: 'ball in front', min: 0.04, max: 0.35, step: 0.01 },
+    ]),
+  },
+  {
+    title: 'AI serve',
+    open: false,
+    ...defs(config.ai, [
+      { key: 'serveDelay', label: 'wait (s)', min: 0.3, max: 3, step: 0.1 },
+      { key: 'serveSpeedMin', label: 'speed min', min: 1, max: 6, step: 0.1 },
+      { key: 'serveSpeedMax', label: 'speed max', min: 1, max: 8, step: 0.1 },
+      { key: 'serveBrush', label: 'spin brush', min: 0, max: 1.2, step: 0.05 },
+      { key: 'serveBackspinShare', label: 'backspin share', min: 0, max: 1, step: 0.05 },
+      { key: 'serveDepth', label: 'target depth', min: 0.3, max: 1.3, step: 0.05 },
+      { key: 'serveSpread', label: 'target spread', min: 0, max: 0.7, step: 0.05 },
+    ]),
+  },
+  {
     title: 'Assist',
     open: false,
     ...defs(config.assist, [
@@ -170,6 +193,8 @@ const SECTIONS = () => [
       { key: 'maxDrop', label: 'max drop (long)', min: 0, max: 4, step: 0.1 },
       { key: 'maxPace', label: 'max pace change', min: 0, max: 0.6, step: 0.05 },
       { key: 'reachMax', label: 'reach pull (m)', min: 0, max: 0.4, step: 0.01 },
+      { key: 'serveVy', label: 'serve fix ± m/s', min: 0, max: 5, step: 0.25 },
+      { key: 'servePace', label: 'serve pace fix', min: 0, max: 1.5, step: 0.05 },
       { key: 'maxSideDeg', label: 'max sideways °', min: 10, max: 80, step: 1 },
       { key: 'forwardMaxDeg', label: 'forward fix max °', min: 0, max: 180, step: 5 },
     ]),

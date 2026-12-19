@@ -157,11 +157,36 @@ export const config = {
     paceStep: 0.05,
     /** Reach assist: the paddle drifts sideways toward the incoming ball by up to reachMax·level (m). */
     reachMax: 0.24,
+    /** Serve assist: how far it may change the serve's vertical velocity (m/s, ±) and its pace (fraction), × level. */
+    serveVy: 3,
+    servePace: 1,
+    /** …and its first bounce must land at least this far in front of the contact (m), or it kicks back into the paddle. */
+    serveBounceGap: 0.3,
     reachTau: 0.06,
     /** Forward assist: a return leaving more than maxSideDeg off straight at the opponent (sideways, or even
      *  back onto your own half) is turned toward the opponent by up to forwardMaxDeg·level (180 = any direction), keeping its speed. */
     maxSideDeg: 35,
     forwardMaxDeg: 180,
+  },
+
+  game: {
+    /** A game is won at pointsToWin with a lead of winBy. */
+    pointsToWin: 11,
+    winBy: 2,
+    /** Serves in a row before the serve passes (every point once both reach pointsToWin − 1). */
+    servesPerTurn: 2,
+    /** Match length: best of 1, 3 or 5 games (menu). */
+    bestOf: 1 as 1 | 3 | 5,
+    /** Seconds the point result is shown before the next serve. */
+    pointOverTime: 1.2,
+    /** The server holds the ball this far above (holdUp) and in front of (holdForward) the paddle center (m);
+     *  while holding, the player's paddle stays at least holdForward behind the ball. */
+    holdUp: 0.2,
+    holdForward: 0.2,
+    /** The toss starts at least this far behind the end line (m). */
+    serveBehind: 0.03,
+    /** How high the toss rises above the hold point (m). */
+    tossHeight: 0.3,
   },
 
   machine: {
@@ -251,6 +276,16 @@ export const config = {
     dropBounceMax: 0.3,
     /** Face pitch (deg, + = open) the drop search starts from. */
     dropPitchDeg: 20,
+    /** Serving: hold the ball this long (s), then toss. The serve is solved like a shot: paddle speed range (m/s),
+     *  vertical brush (fraction of the speed; backspin with serveBackspinShare, else topspin), and a target on the
+     *  player's half (depth z, ±spread x). */
+    serveDelay: 1,
+    serveSpeedMin: 2.5,
+    serveSpeedMax: 4.5,
+    serveBrush: 0.5,
+    serveBackspinShare: 0.6,
+    serveDepth: 0.9,
+    serveSpread: 0.45,
     /** Safe-shot bands: ball bottom over the net top (m) and bounce peak on the player's half (ball center, m).
      *  Solutions outside are thrown out unless nothing else works. */
     netClearMin: 0.05,

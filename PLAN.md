@@ -109,6 +109,10 @@ Stop at the end of each milestone for playtesting.
     Paddle reach over the table tried and dropped after playtest (paddle stays behind z = 1.2); AI drop shots built but off (dropShare 0).
 - [ ] **M4 Rules and states:** serving, scoring, faults, state machine, HUD, menu.
   *Accept:* a full game to 11 is playable with correct serve rotation and fault calls.
+  - [x] Referee in rules.ts (toss missed, serve faults, let, net, out, not returned, volley, double hit) + scoring, serve rotation (every 2, every point from 10–10), best of 1/3/5
+  - [x] Serving: toss with left click, ball held in front of the paddle behind the end line; serve assist (clean and returnable); AI serves (solved swing, same paddle physics) and receives serves
+  - [x] State machine (state.ts): Menu → Serve → Rally → PointOver (reason banner) → … → GameOver; Practice mode keeps the ball machine; Esc pauses
+  - [x] HUD scoreboard (server marker, games, serve prompt), menu (difficulty, match length, assist, sensitivity)
 - [ ] **M5 Difficulty:** all three presets, shot selection, spin reading, smashes.
   *Accept:* Easy is beatable by a beginner, Hard is clearly challenging, and they feel different, not only faster.
 - [ ] **M6 Polish:** sounds (paddle and table hits, pitched by speed), hit-quality feedback, settings saved to localStorage (wrapped in try/catch), responsive canvas, performance check (60 fps on a mid-range laptop).

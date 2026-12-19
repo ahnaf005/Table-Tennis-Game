@@ -7,6 +7,7 @@ import type { BallState } from '../physics/ball';
 import { hitResponse, type PaddlePose } from '../physics/collisions';
 import { step } from '../physics/simulate';
 import type { AiPreset } from './difficulty';
+import { predictServe, type ServeFlight } from '../game/rules';
 
 const DEG = Math.PI / 180;
 
@@ -34,6 +35,8 @@ export interface AiPlan {
   yaw: number;
   /** True once the last-moment face correction has run. */
   wrist: boolean;
+  /** This plan is the AI's serve. */
+  serve?: boolean;
 }
 
 export interface AiState {
@@ -57,6 +60,10 @@ export interface AiState {
   /** How hard the incoming ball is to read (0 = easy), and where the AI was when it started reading it. */
   hardness: number;
   reactP: Vec3;
+  /** Serving: toss at this sim time (null = not about to serve). */
+  serveAt: number | null;
+  /** The incoming ball is the player's serve: it may bounce once on the player's half first. */
+  serveIncoming: boolean;
 }
 
 export const aiPreset = (P: Config): AiPreset => P.ai.presets[P.ai.difficulty];
@@ -83,6 +90,8 @@ export function initialAi(P: Config): AiState {
     fromX: 0,
     hardness: 0,
     reactP: vec3(r.x, r.y, r.z),
+    serveAt: null,
+    serveIncoming: false,
   };
 }
 
@@ -102,6 +111,8 @@ export interface Contact {
 export interface ContactOptions {
   /** The ball has already bounced on the AI's half. */
   bounced?: boolean;
+  /** The ball may first bounce once on the player's half (the player's serve, before its own bounce). */
+  nearBounce?: boolean;
   /** Spare time (s) the AI would have to be at this ball position this many seconds from now (≥ 0 = reachable). */
   slack?: (p: Vec3, dt: number) => number;
 }
@@ -123,12 +134,17 @@ export function predictContact(ball: BallState, P: Config, opts: ContactOptions 
   let peak = -1;
   let b = ball;
   let bounced = opts.bounced ?? false;
+  let nearOk = opts.nearBounce ?? false;
   let dtBounce = -1;
   path: for (let i = 1; i <= maxSeconds / dt; i++) {
     const r = step(b, P);
     for (const e of r.events) {
       if (e.kind === 'floor') break path;
       if (e.kind === 'table') {
+        if (e.p.z > 0 && nearOk && !bounced) {
+          nearOk = false; // the serve's bounce on the player's own half
+          continue;
+        }
         if (e.p.z > 0 || bounced) break path; // fault on the player's side, or the second bounce
         bounced = true;
         dtBounce = i * dt;
@@ -162,17 +178,22 @@ export function predictContact(ball: BallState, P: Config, opts: ContactOptions 
 }
 
 /** The ball `tAhead` seconds from now, if it gets there legally (exactly one bounce on the AI's half). */
-export function predictAt(ball: BallState, P: Config, tAhead: number, bounced0: boolean): Contact | null {
+export function predictAt(ball: BallState, P: Config, tAhead: number, bounced0: boolean, nearBounce = false): Contact | null {
   const dt = P.physics.dt;
   const n = Math.max(1, Math.round(tAhead / dt));
   let b = ball;
   let bounced = bounced0;
+  let nearOk = nearBounce;
   let dtBounce = -1;
   for (let i = 1; i <= n; i++) {
     const r = step(b, P);
     for (const e of r.events) {
       if (e.kind === 'floor') return null;
       if (e.kind === 'table') {
+        if (e.p.z > 0 && nearOk && !bounced) {
+          nearOk = false;
+          continue;
+        }
         if (e.p.z > 0 || bounced) return null;
         bounced = true;
         dtBounce = i * dt;
@@ -446,16 +467,25 @@ export const ballHardness = (ball: BallState, P: Config): number =>
  * `time` is the sim time of `ball`. Coarse plans re-choose the contact point
  * along the path; a refine keeps the contact time and solves the shot.
  */
-export function makePlan(ai: AiState, ball: BallState, time: number, P: Config, refine: boolean, bounced: boolean): AiState {
+export function makePlan(
+  ai: AiState,
+  ball: BallState,
+  time: number,
+  P: Config,
+  refine: boolean,
+  bounced: boolean,
+  nearBounce = false,
+): AiState {
   const preset = aiPreset(P);
   const A = P.ai;
   const v0 = defaultSwing(preset, P);
   const T0 = swingDuration(v0, P);
   const pred =
     refine && ai.plan
-      ? predictAt(ball, P, ai.plan.tContact - time, bounced) // refine the same contact
+      ? predictAt(ball, P, ai.plan.tContact - time, bounced, nearBounce) // refine the same contact
       : predictContact(ball, P, {
           bounced,
+          nearBounce,
           slack: (c, dt) => {
             const d = length(sub(swingStart(c, v0, T0), ai.p));
             return dt - (timeToReach(d, preset.maxAccel, preset.maxSpeed) * A.reachMargin + T0);
@@ -517,11 +547,11 @@ export function makePlan(ai: AiState, ball: BallState, time: number, P: Config, 
 const defaultSwing = (preset: AiPreset, P: Config) => swingVelocity('drive', (preset.driveMin + preset.driveMax) / 2, 0, P);
 
 /** The true ball (at sim time `time`) at a plan's contact time; null if it won't get there legally. */
-const predictPlanned = (plan: AiPlan, ball: BallState, time: number, P: Config, bounced: boolean): Contact | null =>
-  predictAt(ball, P, plan.tContact - time, bounced);
+const predictPlanned = (plan: AiPlan, ball: BallState, time: number, P: Config, bounced: boolean, nearBounce: boolean): Contact | null =>
+  predictAt(ball, P, plan.tContact - time, bounced, nearBounce);
 
-/** The player just hit from x = `fromX`: react after the reaction delay. */
-export function aiOnPlayerHit(ai: AiState, time: number, P: Config, fromX = ai.fromX): AiState {
+/** The player just hit from x = `fromX` (`serve`: it was their serve): react after the reaction delay. */
+export function aiOnPlayerHit(ai: AiState, time: number, P: Config, fromX = ai.fromX, serve = false): AiState {
   let rng = ai.rng;
   const g = () => {
     const [x, next] = rngGauss(rng, 1);
@@ -537,6 +567,7 @@ export function aiOnPlayerHit(ai: AiState, time: number, P: Config, fromX = ai.f
     plan: null,
     nextPredictAt: null,
     bounced: false,
+    serveIncoming: serve,
   };
 }
 
@@ -584,7 +615,7 @@ function moveClamped(p: Vec3, u: Vec3, P: Config): { p: Vec3; u: Vec3 } {
  * the end of this step; `ball` and `bounced` (has it bounced on the AI's half
  * since the last hit) describe the start of the step.
  */
-export function stepAi(ai0: AiState, ball: BallState, time: number, P: Config, bounced = false): AiState {
+export function stepAi(ai0: AiState, ball: BallState, time: number, P: Config, bounced = false, nearBounce = false): AiState {
   const A = P.ai;
   const preset = aiPreset(P);
   const dt = P.physics.dt;
@@ -600,20 +631,20 @@ export function stepAi(ai0: AiState, ball: BallState, time: number, P: Config, b
   if (ai.nextPredictAt !== null && time >= ai.nextPredictAt) {
     if (ai.plan?.refined) ai = { ...ai, nextPredictAt: null };
     else {
-      ai = makePlan(ai, ball, tBall, P, false, bounced);
+      ai = makePlan(ai, ball, tBall, P, false, bounced, nearBounce);
       const coming = ai.plan !== null || bounced || ball.v.z < 0;
       ai = { ...ai, nextPredictAt: coming ? time + A.replanInterval : null };
     }
   }
   if (ai.plan && !ai.plan.refined && ai.plan.tContact - time <= Math.max(A.refineLead, ai.plan.T)) {
-    ai = makePlan(ai, ball, tBall, P, true, bounced);
+    ai = makePlan(ai, ball, tBall, P, true, bounced, nearBounce);
   }
 
   // Wrist: just before contact, re-aim the face for the velocity the paddle will
   // really have at contact (the committed stroke keeps accelerating as planned).
   if (ai.plan?.target && !ai.plan.wrist && ai.plan.tContact - time <= A.wristLead) {
     const p0 = ai.plan;
-    const pred = predictPlanned(p0, ball, tBall, P, bounced);
+    const pred = predictPlanned(p0, ball, tBall, P, bounced, nearBounce);
     const vAt = capped(addScaled(ai.u, p0.vSwing, (p0.tContact - time + dt) / p0.T), A.maxSwingSpeed);
     const shot = pred && solveFace(pred.ball, p0.target!, vAt, p0, P);
     ai = { ...ai, plan: { ...p0, wrist: true, n: shot && shot.err < 1 ? shot.n : p0.n } };
@@ -656,4 +687,121 @@ export function stepAi(ai0: AiState, ball: BallState, time: number, P: Config, b
   }
   const moved = moveClamped(ai.p, u, P);
   return { ...ai, u: moved.u, n, p: moved.p };
+}
+
+// ---------------------------------------------------------------------------
+// Serving
+
+/** Get ready for the next serve: drop any plan; toss at `serveAt` if the AI serves (null if it receives). */
+export const aiResetForServe = (ai: AiState, serveAt: number | null): AiState => ({
+  ...ai,
+  plan: null,
+  reactAt: null,
+  nextPredictAt: null,
+  bounced: false,
+  serveIncoming: false,
+  serveAt,
+  cooldown: 0,
+});
+
+export interface ServeShot {
+  n: Vec3;
+  v: Vec3;
+  speed: number;
+  pitch: number;
+  yaw: number;
+  /** Distance of the landing from the target (m); ≥ 10 if the serve isn't clean (fault or let). */
+  err: number;
+  flight: ServeFlight;
+}
+
+/** Serve swing: forward along the yaw plus a vertical brush (a fraction of the forward speed); |v| = speed. */
+const serveVelocity = (speed: number, brush: number, yawDeg: number): Vec3 => {
+  const fwd = speed / Math.hypot(1, brush);
+  return vec3(fwd * Math.sin(yawDeg * DEG), brush * fwd, fwd * Math.cos(yawDeg * DEG));
+};
+
+/**
+ * Solve a serve from the ball at contact: a grid over swing speed and face
+ * pitch, then a shrinking pattern search on pitch and yaw, all with the real
+ * simulation. Prefers a clean serve (own half, then the player's half, no net)
+ * landing closest to `target`; returns the best found even if none is clean.
+ */
+export function solveServe(ball: BallState, target: Target, brush: number, P: Config): ServeShot {
+  const A = P.ai;
+  const ev = (speed: number, pitch: number, yaw: number): ServeShot => {
+    const n = aiNormal(pitch, yaw);
+    const v = serveVelocity(speed, brush, yaw);
+    const flight = predictServe(hitResponse(ball, n, v, P), -1, P);
+    const err =
+      flight.legal && !flight.net ? Math.hypot(flight.land!.x - target.x, flight.land!.z - target.z) : flight.legal ? 10 : 11;
+    return { n, v, speed, pitch, yaw, err, flight };
+  };
+  const yaw0 = clamp(Math.atan2(target.x - ball.p.x, target.z - ball.p.z) / DEG / 2, -A.maxYawDeg, A.maxYawDeg);
+  let best = ev(A.serveSpeedMin, 0, yaw0);
+  for (let k = 0; k <= 3; k++) {
+    const speed = A.serveSpeedMin + ((A.serveSpeedMax - A.serveSpeedMin) * k) / 3;
+    for (let pitch = -A.maxPitchDeg; pitch <= A.maxPitchDeg; pitch += 6) {
+      const s = ev(speed, pitch, yaw0);
+      if (s.err < best.err) best = s;
+    }
+  }
+  for (let d = 3; d >= 0.3; d /= 2) {
+    for (const [dp, dy] of [[d, 0], [-d, 0], [0, 2 * d], [0, -2 * d]]) {
+      const s = ev(best.speed, clamp(best.pitch + dp, -A.maxPitchDeg, A.maxPitchDeg), clamp(best.yaw + dy, -A.maxYawDeg, A.maxYawDeg));
+      if (s.err < best.err) best = s;
+    }
+  }
+  return best;
+}
+
+/**
+ * The AI has just tossed `ball` (at sim time `time`): meet it as it falls back
+ * through its toss height, with a solved serve to a random target on the
+ * player's half (backspin or topspin), and plan the stroke like any other.
+ */
+export function planServe(ai: AiState, ball: BallState, time: number, P: Config): AiState {
+  const A = P.ai;
+  const preset = aiPreset(P);
+  const dt = P.physics.dt;
+  let b = ball;
+  let tc = 0;
+  for (let i = 1; i <= 2 / dt; i++) {
+    b = step(b, P).ball;
+    if (b.v.y < 0 && b.p.y <= ball.p.y) {
+      tc = i * dt;
+      break;
+    }
+  }
+  let rng = ai.rng;
+  const u = () => {
+    const [x, next] = rngRange(rng, 0, 1);
+    rng = next;
+    return x;
+  };
+  const g = (std: number) => {
+    const [x, next] = rngGauss(rng, std);
+    rng = next;
+    return x;
+  };
+  const aim = preset.aimErrorStd * 0.5;
+  const target = { x: A.serveSpread * (2 * u() - 1) + g(aim), z: A.serveDepth + g(aim) };
+  const brush = (u() < A.serveBackspinShare ? -1 : 1) * A.serveBrush * preset.spinScale;
+  const shot = solveServe(b, target, brush, P);
+  const plan: AiPlan = {
+    tContact: time + tc,
+    tBounce: time + tc,
+    contact: b.p,
+    vSwing: shot.v,
+    T: swingDuration(shot.v, P),
+    type: 'drive',
+    n: shot.n,
+    refined: true,
+    target: null,
+    pitch: shot.pitch,
+    yaw: shot.yaw,
+    wrist: false,
+    serve: true,
+  };
+  return { ...ai, rng, plan, serveAt: null, reactAt: null, nextPredictAt: null };
 }

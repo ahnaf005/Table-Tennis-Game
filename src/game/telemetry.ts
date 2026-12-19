@@ -80,6 +80,9 @@ interface Live {
   net: boolean;
   /** x where the ball crossed the far end line, if it did. */
   endX: number | null;
+  /** A serve, and whether it has made its bounce on the server's own half. */
+  serve?: boolean;
+  own?: boolean;
 }
 
 export interface Tracker {
@@ -194,7 +197,10 @@ export function observe(
   }
 
   for (const e of events) {
-    if (e.kind === 'machine') {
+    if (e.kind === 'toss') {
+      end(null, null); // a new point (the last one was already scored, or is void)
+      hits = 0;
+    } else if (e.kind === 'machine') {
       end(null, null);
       hits = 0;
       live = { by: 'machine', shot: shotOf('machine', next.time, next.ball, null), landed: false, net: false, endX: null };
@@ -214,14 +220,15 @@ export function observe(
       hits++;
       const paddleSpeed = who === 'player' ? length(next.player.pose.v) : length(next.ai.u);
       const shot = shotOf(who, next.time, next.ball, paddleSpeed);
-      if (who === 'ai') shot.shotType = next.ai.plan?.type ?? null;
-      live = { by: who, shot, landed: false, net: false, endX: null };
+      if (who === 'ai') shot.shotType = prev.tossed === 'ai' ? 'serve' : (next.ai.plan?.type ?? null);
+      live = { by: who, shot, landed: false, net: false, endX: null, serve: prev.tossed === who, own: false };
     } else if (!live) {
       continue;
     } else if (e.kind === 'net') {
       live.net = true;
     } else if (e.kind === 'table') {
-      if (Math.sign(e.p.z) === homeSide(live.by)) hitterFails('MISHIT_NET');
+      if (Math.sign(e.p.z) === homeSide(live.by) && live.serve && !live.own) live.own = true; // the serve's own bounce
+      else if (Math.sign(e.p.z) === homeSide(live.by)) hitterFails('MISHIT_NET');
       else if (!live.landed) {
         live.landed = true;
         live.shot.land = e.p;

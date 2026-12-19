@@ -30,6 +30,7 @@ canvas {
 
 .debug {
   position: absolute;
+  z-index: 2; /* above the menu screens */
   top: 8px;
   right: 8px;
   width: 290px;
@@ -101,26 +102,6 @@ canvas {
   white-space: pre;
 }
 
-.overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  color: #fff;
-  text-align: center;
-  font-size: 22px;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
-}
-.overlay span {
-  font-size: 13px;
-  color: #cfd6e4;
-}
-.overlay.hidden {
-  display: none;
-}
-
 .hud {
   position: absolute;
   left: 8px;
@@ -184,4 +165,163 @@ canvas {
   max-height: 160px;
   overflow: auto;
   user-select: text;
+}
+
+/* --- Menu / pause / game over --- */
+.screen {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 13, 20, 0.55);
+  color: #e6ebf3;
+}
+.screen.hidden {
+  display: none;
+}
+.screen .card {
+  min-width: 340px;
+  max-width: 440px;
+  padding: 22px 26px;
+  background: rgba(16, 20, 28, 0.94);
+  border-radius: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+.screen h1,
+.screen h2 {
+  margin: 0 0 16px;
+  text-align: center;
+}
+.screen p {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: #8f9bb3;
+  text-align: center;
+}
+.screen .field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+.screen .field > span {
+  flex: 0 0 90px;
+  color: #8f9bb3;
+}
+.screen .field select,
+.screen .field .range {
+  flex: 1;
+}
+.screen select {
+  padding: 4px;
+  color: inherit;
+  background: #0d1017;
+  border: 1px solid #39414f;
+  border-radius: 4px;
+}
+.screen .range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.screen .range input {
+  flex: 1;
+}
+.screen .range output {
+  flex: 0 0 74px;
+  font-size: 12px;
+  text-align: right;
+}
+.screen .buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 18px;
+}
+.screen button {
+  padding: 8px 14px;
+  font-size: 14px;
+  color: #e6ebf3;
+  background: #2a3242;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.screen button.primary {
+  background: #d6336c;
+}
+.screen button:hover {
+  filter: brightness(1.15);
+}
+
+/* --- Match HUD --- */
+.scoreboard {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 16px 8px;
+  text-align: center;
+  color: #e6ebf3;
+  background: rgba(16, 20, 28, 0.75);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.scoreboard.hidden,
+.banner.hidden {
+  display: none;
+}
+.scoreboard .score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.scoreboard .score b {
+  min-width: 28px;
+  font-size: 26px;
+}
+.scoreboard .score em {
+  font-style: normal;
+  color: #8f9bb3;
+}
+.scoreboard .score i {
+  width: 10px;
+  font-style: normal;
+  color: #ffd43b;
+}
+.scoreboard small {
+  display: block;
+  font-size: 11px;
+  color: #8f9bb3;
+  text-transform: capitalize;
+}
+.scoreboard .prompt {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #ffd43b;
+}
+.banner {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  text-align: center;
+  color: #fff;
+  background: rgba(16, 20, 28, 0.8);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.banner b {
+  display: block;
+  font-size: 24px;
+}
+.banner span {
+  font-size: 14px;
+  color: #cfd6e4;
 }
