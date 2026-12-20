@@ -120,7 +120,7 @@ Stop at the end of each milestone for playtesting.
   - [x] Target strategy: spread, aim away from the player (awayShare), depth variation; spin variation per shot (spinVary)
   - [x] Per-level AI reach (playtest decision): Easy stays behind 1.2 m like the player, Medium steps in to 0.9 m, Hard to 0.6 m; the player's paddle is unchanged
   - [x] Tests: traits step up by level, reach per level on short balls, spin misread, targets, unforced errors, levels compared on 90 balls
-- [ ] **M6 Polish:** sounds (paddle and table hits, pitched by speed), hit-quality feedback, settings saved to localStorage (wrapped in try/catch), responsive canvas, performance check (60 fps on a mid-range laptop).
+- [x] **M6 Polish:** sounds (paddle and table hits, pitched by speed), hit-quality feedback, settings saved to localStorage (wrapped in try/catch), responsive canvas, performance check (60 fps on a mid-range laptop).
   - [x] Sounds: synthesized (no files), pitched and scaled by contact speed, duller when off-center; volume in the menu
   - [x] Hit quality (distance from the blade center, how much the assists corrected): label and ring at the contact, grade in the HUD
   - [x] Paddle choice (All-round = the tuned paddle, Spin, Power, Control; player only) and ball looks (White, Orange, Two-tone, Striped) in the menu
