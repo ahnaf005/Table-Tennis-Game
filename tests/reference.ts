@@ -70,6 +70,7 @@ export function reference(patch: (c: Config) => void = () => {}): Config {
     reach: 1.2,
   };
   Object.assign(c.ai, { blunderPitchDeg: 12 });
+  c.gear.paddle = 'allround';
   patch(c);
   return c;
 }

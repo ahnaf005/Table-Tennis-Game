@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { config } from '../config';
+import type { BallStyle, PaddleStyle } from '../game/gear';
 
 const { table: T, net: N, render: R } = config;
 
@@ -85,39 +86,45 @@ export function createNet(): THREE.Group {
   return group;
 }
 
-export function createFloor(): THREE.Mesh {
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(20, 20),
-    new THREE.MeshStandardMaterial({ color: R.floorColor, roughness: 0.9 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = T.floorY;
-  floor.receiveShadow = true;
-  return floor;
+/** Paint a ball's look (equirectangular), with marks that make its rotation visible. */
+function paintBall(canvas: HTMLCanvasElement, s: BallStyle) {
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = s.base;
+  g.fillRect(0, 0, 128, 64);
+  g.fillStyle = s.mark;
+  if (s.pattern === 'halves') g.fillRect(0, 0, 64, 64);
+  else if (s.pattern === 'stripes') for (let x = 0; x < 128; x += 32) g.fillRect(x, 0, 14, 64);
+  else {
+    g.fillRect(0, 28, 128, 8); // band around the equator
+    g.beginPath();
+    g.arc(32, 14, 7, 0, Math.PI * 2); // logo dot
+    g.fill();
+  }
 }
 
-/** Ball with a painted band and logo dot so its rotation is visible. */
-export function createBall(): THREE.Mesh {
+export type BallMesh = THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
+
+export function createBall(style: BallStyle): BallMesh {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 64;
-  const g = canvas.getContext('2d')!;
-  g.fillStyle = '#' + R.ballColor.toString(16).padStart(6, '0');
-  g.fillRect(0, 0, 128, 64);
-  g.fillStyle = R.ballMarkColor;
-  g.fillRect(0, 28, 128, 8); // band around the equator
-  g.beginPath();
-  g.arc(32, 14, 7, 0, Math.PI * 2); // logo dot
-  g.fill();
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-
   const ball = new THREE.Mesh(
     new THREE.SphereGeometry(config.ball.radius, 24, 16),
     new THREE.MeshStandardMaterial({ map, roughness: 0.4 }),
   );
   ball.castShadow = true;
+  setBallStyle(ball, style);
   return ball;
+}
+
+/** Repaint a ball made by createBall. */
+export function setBallStyle(ball: BallMesh, style: BallStyle) {
+  const map = ball.material.map!;
+  paintBall(map.image as HTMLCanvasElement, style);
+  map.needsUpdate = true;
+  ball.userData.glow = style.glow;
 }
 
 /** Polyline with a fixed vertex budget; update with setLinePoints. */
@@ -141,25 +148,24 @@ export function setLinePoints(line: THREE.Line, pts: readonly { x: number; y: nu
   line.geometry.setDrawRange(0, n);
 }
 
-/**
- * Paddle: a blade whose local +z axis is the face normal (toward the opponent).
- * The red rubber is on the back (-z) so the player sees it from the camera.
- */
 export interface PaddleLook {
   /** Rubber color on the side the face normal points to, and on the other side. */
   normalSide: number;
   otherSide: number;
+  wood: number;
   opacity: number;
 }
 
-/** The player's paddle: see-through, red side toward the camera. */
-export const playerPaddleLook = (): PaddleLook => ({
-  normalSide: R.paddleBack,
-  otherSide: R.paddleFace,
+/** The player's paddle: see-through, its colored side toward the camera. */
+export const playerPaddleLook = (s: PaddleStyle): PaddleLook => ({
+  normalSide: s.face,
+  otherSide: s.back,
+  wood: s.wood,
   opacity: R.paddleOpacity,
 });
 
-export function createPaddle(look: PaddleLook = playerPaddleLook()): THREE.Group {
+/** Paddle: a blade whose local +z axis is the face normal (toward the opponent). */
+export function createPaddle(look: PaddleLook): THREE.Group {
   const { radius: r, thickness: t } = config.paddle;
   const group = new THREE.Group();
   const mat = (color: number) =>
@@ -175,13 +181,20 @@ export function createPaddle(look: PaddleLook = playerPaddleLook()): THREE.Group
   const back = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mat(look.otherSide));
   back.position.z = -t / 2;
   back.rotation.y = Math.PI;
-  const edge = new THREE.Mesh(new THREE.CylinderGeometry(r, r, t, 40, 1, true), mat(0xc9a66b));
+  const edge = new THREE.Mesh(new THREE.CylinderGeometry(r, r, t, 40, 1, true), mat(look.wood));
   edge.rotation.x = Math.PI / 2;
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.1, 0.022), mat(0xc9a66b));
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.1, 0.022), edge.material);
   handle.position.y = -r - 0.045;
+  group.userData.mats = { normalSide: face.material, otherSide: back.material, wood: edge.material };
   group.add(face, back, edge, handle);
   group.renderOrder = 2; // draw after the ball so the ball shows through
   return group;
+}
+
+/** Recolor a paddle made by createPaddle. */
+export function setPaddleLook(paddle: THREE.Group, look: PaddleLook) {
+  const mats = paddle.userData.mats as Record<'normalSide' | 'otherSide' | 'wood', THREE.MeshStandardMaterial>;
+  for (const k of ['normalSide', 'otherSide', 'wood'] as const) mats[k].color.set(look[k]);
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -263,7 +276,7 @@ export function setBlobShadow(shadow: THREE.Mesh, ball: Vec3Like) {
   (shadow.material as THREE.MeshBasicMaterial).opacity = 1 / (1 + h * 4);
 }
 
-const baseBall = new THREE.Color(R.ballColor);
+const white = new THREE.Color(0xffffff);
 const tints = {
   top: new THREE.Color(R.topspinTint),
   back: new THREE.Color(R.backspinTint),
@@ -271,10 +284,12 @@ const tints = {
 };
 
 /** Tint the ball by its spin: red topspin, blue backspin, green side; strength by rate. */
-export function setBallTint(ball: THREE.Mesh, topspin: number, side: number) {
-  const mat = ball.material as THREE.MeshStandardMaterial;
+export function setBallTint(ball: BallMesh, topspin: number, side: number) {
+  const mat = ball.material;
   const k = (x: number) => Math.min(1, Math.abs(x) / R.spinTintAt);
-  mat.color.copy(baseBall);
-  if (Math.abs(topspin) >= Math.abs(side)) mat.color.lerp(topspin > 0 ? tints.top : tints.back, 0.75 * k(topspin));
-  else mat.color.lerp(tints.side, 0.75 * k(side));
+  const top = Math.abs(topspin) >= Math.abs(side);
+  const tint = !top ? tints.side : topspin > 0 ? tints.top : tints.back;
+  const strength = k(top ? topspin : side);
+  mat.color.copy(white).lerp(tint, 0.75 * strength);
+  mat.emissive.copy(tint).multiplyScalar((ball.userData.glow as number) * strength);
 }

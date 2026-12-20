@@ -126,18 +126,32 @@ export function depthAssist(ball: BallState, P: SimParams & Pick<Config, 'assist
   const budget = (long ? a.maxDrop : a.maxLift) * a.level;
   const paces = [1];
   for (let k = 1; k * a.paceStep <= a.maxPace * a.level + 1e-9; k++) paces.push(1 + sign * k * a.paceStep); // long: slower, short: faster
-  const done = new Set<number>(); // paces that already overshoot: more vertical change only overshoots more
-  for (let d = 0; d <= budget + 1e-9; d += a.liftStep) {
-    for (const s of paces) {
-      if ((d === 0 && s === 1) || done.has(s)) continue;
-      const b = { ...ball, v: vec3(ball.v.x * s, ball.v.y + sign * d, ball.v.z * s) };
-      const o = predictOutcome(b, P);
-      if (o === 'in') return b;
-      if (long ? o === 'short' || o === 'netIn' : o === 'long') done.add(s);
+  const steps = Math.floor(budget / a.liftStep + 1e-9);
+  const corrected = (d: number, pace: number): BallState => ({
+    ...ball,
+    v: vec3(ball.v.x * pace, ball.v.y + sign * d * a.liftStep, ball.v.z * pace),
+  });
+  // At one pace, more vertical change only moves the landing one way: not enough yet → in → too much.
+  // So bisect for the first step that is enough, looking only below the best found at earlier paces.
+  let best: BallState | null = null;
+  let top = steps;
+  for (const pace of paces) {
+    const enough = (d: number): FlightOutcome | null => {
+      const o = predictOutcome(corrected(d, pace), P);
+      return o === 'in' || (long ? o === 'short' || o === 'netIn' : o === 'long') ? o : null;
+    };
+    let hi = top;
+    let found = hi >= 0 ? enough(hi) : null;
+    if (!found) continue;
+    for (let lo = 0; lo < hi; ) {
+      const mid = (lo + hi) >> 1;
+      const o = enough(mid);
+      if (o) [hi, found] = [mid, o];
+      else lo = mid + 1;
     }
-    if (done.size === paces.length) break;
+    if (found === 'in') [best, top] = [corrected(hi, pace), hi - 1];
   }
-  return ball;
+  return best ?? ball;
 }
 
 /** Turn the velocity by yaw (+ = toward +x) and raise it by pitch (deg), keeping its speed. */

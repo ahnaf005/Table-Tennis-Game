@@ -72,21 +72,21 @@ export function step(ball: BallState, P: SimParams): StepResult {
   const n = substepCount(ball, P);
   const h = P.physics.dt / n;
   const R = P.ball.radius;
-  const table = tableBox(P);
-  const net = netBox(P);
+  const near = R * 1.01; // further than this from a surface: no contact, skip the full test
   const events: CollisionEvent[] = [];
   let b = ball;
 
   for (let i = 0; i < n; i++) {
     b = integrateFlight(b, P.physics, h);
 
-    const tc = sphereVsBox(b.p, R, table);
+    const tc = b.p.y > near ? null : sphereVsBox(b.p, R, tableBox(P));
     if (tc) {
       const { tableE: e, tableMu: mu } = P.physics;
       b = contact(b, tc, 'table', events, (s) => bounce(s, tc.n, e, mu, P), P, h);
     }
 
-    const nc = sphereVsBox(b.p, R, net);
+    const clearOfNet = Math.abs(b.p.z) > near + P.net.thickness / 2 || b.p.y > near + P.net.height;
+    const nc = clearOfNet ? null : sphereVsBox(b.p, R, netBox(P));
     if (nc) b = contact(b, nc, 'net', events, (s) => netResponse(s, nc.n, P), P, h);
 
     const floorY = P.table.floorY + R;

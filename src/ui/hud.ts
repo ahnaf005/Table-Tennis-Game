@@ -2,6 +2,7 @@
 // ball spin, last shot result, rally count.
 import type { Stroke } from '../input/paddleControl';
 import type { SpinInfo } from '../game/spin';
+import type { Grade } from '../game/quality';
 import type { FaultReason, Hitter } from '../game/rules';
 import type { Game } from '../game/state';
 
@@ -10,6 +11,7 @@ export type ShotResult = 'in' | 'net' | 'own side' | 'long' | 'wide' | 'pending'
 export interface LastShot {
   spin: SpinInfo;
   speed: number;
+  grade: Grade;
   result: ShotResult;
 }
 
@@ -75,6 +77,27 @@ const spinClass = (s: SpinInfo) =>
   Math.abs(s.top) >= Math.abs(s.side) ? (s.top > 0 ? 'top' : s.top < 0 ? 'back' : '') : 'side';
 const rate = (s: SpinInfo) => Math.round(Math.hypot(s.top, s.side));
 
+/** Games won, as one pip per game needed to win the match (none in a single game). */
+const pips = (won: number, bestOf: number) =>
+  bestOf > 1 ? `<span class="pips">${Array.from({ length: (bestOf + 1) / 2 }, (_, i) => `<i class="${i < won ? 'won' : ''}"></i>`).join('')}</span>` : '';
+
+function scoreboard({ game: g, difficulty }: MatchView): string {
+  const scored = g.phase === 'pointOver' && g.call?.kind === 'point' ? g.call.winner : null;
+  const side = (who: Hitter) =>
+    `<div class="side ${who} ${g.server === who ? 'serving' : ''}">` +
+    `<span class="name"><i class="ball" title="serving"></i>${NAME[who]}${pips(g.games[who], g.bestOf)}</span>` +
+    `<b class="${scored === who ? 'scored' : ''}">${g.points[who]}</b></div>`;
+  const info = g.bestOf > 1 ? `${difficulty} · Game ${g.games.player + g.games.ai + (g.gameWonBy ? 0 : 1)} of ${g.bestOf}` : difficulty;
+  return `<div class="score">${side('player')}${side('ai')}</div><div class="info">${info}</div>`;
+}
+
+/** Who serves, and how (only until the ball is tossed, for the player). */
+function servePrompt({ game: g, holding }: MatchView): string {
+  if (g.phase !== 'serve') return '';
+  if (g.server === 'ai') return '<i class="ball"></i><b>AI to serve</b><span>Get ready</span>';
+  return holding ? '<i class="ball"></i><b>Your serve</b><span><kbd>Left click</kbd> to toss, then swing through the ball</span>' : '';
+}
+
 export function createHud(parent: HTMLElement): Hud {
   const panel = document.createElement('div');
   panel.className = 'hud';
@@ -82,16 +105,19 @@ export function createHud(parent: HTMLElement): Hud {
   board.className = 'scoreboard hidden';
   const banner = document.createElement('div');
   banner.className = 'banner hidden';
-  parent.append(panel, board, banner);
+  const prompt = document.createElement('div');
+  prompt.className = 'prompt hidden';
+  parent.append(panel, board, prompt, banner);
 
   let last = '';
   let lastBoard = '';
   let lastBanner = '';
+  let lastPrompt = '';
   return {
     update(s) {
       const shot = s.lastShot
         ? `<span class="spin ${spinClass(s.lastShot.spin)}">${s.lastShot.spin.label} ${rate(s.lastShot.spin)}</span>` +
-          ` · ${s.lastShot.speed.toFixed(1)} m/s → <b class="res ${s.lastShot.result.replace(' ', '-')}">${s.lastShot.result.toUpperCase()}</b>`
+          ` · ${s.lastShot.speed.toFixed(1)} m/s · ${s.lastShot.grade} → <b class="res ${s.lastShot.result.replace(' ', '-')}">${s.lastShot.result.toUpperCase()}</b>`
         : '-';
       const html =
         `<div><label>Rally</label><b>${s.rally}</b> <small>(best ${s.bestRally})</small></div>` +
@@ -103,34 +129,25 @@ export function createHud(parent: HTMLElement): Hud {
         `<div><label>Assist</label>${Math.round(s.assist * 100)}%</div>`;
       if (html !== last) panel.innerHTML = last = html;
 
-      // Scoreboard (match only).
       const m = s.match;
-      let boardHtml = '';
-      if (m) {
-        const g = m.game;
-        const dot = (who: Hitter) => (g.server === who ? '<i class="serve" title="serving">●</i>' : '<i></i>');
-        const games = g.bestOf > 1 ? `<small>games ${g.games.player}–${g.games.ai} · best of ${g.bestOf}</small>` : '';
-        const prompt =
-          g.phase === 'serve' && g.server === 'player' && m.holding
-            ? 'Your serve: left click to toss, then swing through the ball'
-            : g.phase === 'serve' && g.server === 'ai'
-              ? 'AI serves'
-              : '';
-        boardHtml =
-          `<div class="score">${dot('player')}<span>You</span><b>${g.points.player}</b><em>:</em><b>${g.points.ai}</b><span>AI</span>${dot('ai')}</div>` +
-          `<small>${m.difficulty}</small>${games}` +
-          (prompt ? `<div class="prompt">${prompt}</div>` : '');
-      }
+      const boardHtml = m ? scoreboard(m) : '';
       if (boardHtml !== lastBoard) {
         board.innerHTML = lastBoard = boardHtml;
         board.classList.toggle('hidden', !boardHtml);
+      }
+
+      const promptHtml = m ? servePrompt(m) : '';
+      if (promptHtml !== lastPrompt) {
+        prompt.innerHTML = lastPrompt = promptHtml;
+        prompt.classList.toggle('hidden', !promptHtml);
       }
 
       const b = m ? pointBanner(m.game) : null;
       const bannerHtml = b ? `<b>${b.title}</b><span>${b.detail}</span>` : '';
       if (bannerHtml !== lastBanner) {
         banner.innerHTML = lastBanner = bannerHtml;
-        banner.classList.toggle('hidden', !bannerHtml);
+        const winner = m?.game.call?.kind === 'point' ? m.game.call.winner : 'let';
+        banner.className = bannerHtml ? `banner ${winner}` : 'banner hidden';
       }
     },
   };

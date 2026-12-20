@@ -6,7 +6,7 @@ Browser-based single-player table tennis game. The player uses the mouse to play
 - TypeScript (strict mode), Vite, Three.js
 - Custom physics (no physics engine)
 - Vitest for unit tests
-- No frameworks for UI: plain DOM overlay for menus, HUD and the debug panel
+- UI: React + MUI for the menu screens only; plain DOM overlay for the HUD and the debug panel
 
 ## Commands
 - `npm run dev`: start the dev server
@@ -36,7 +36,7 @@ src/
     scene.ts         # Three.js scene, camera, lights
     meshes.ts        # table, net, paddles, ball, shadow, trail
   ui/
-    hud.ts, menu.ts, debugPanel.ts
+    hud.ts, menu.tsx, debugPanel.ts
 tests/
 ```
 

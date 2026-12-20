@@ -1,11 +1,23 @@
 // Plain-DOM debug panel: launch controls, ball machine, live tuning sliders, view toggles.
-import { config, type MachineSpin } from '../config';
+import { config, type Config, type MachineSpin } from '../config';
 import type { CameraView } from '../render/scene';
 import { configDiff } from './configDiff';
+import type { PaddleId } from '../game/gear';
 import { PRESETS as AI_PRESETS, type AiPreset, type Difficulty } from '../ai/difficulty';
 
 /** Defaults as loaded, before any slider moves (for 'copy changed values'). */
 const DEFAULTS = structuredClone(config);
+
+/** The config without the choices the menu saves for this player: those aren't tuning. */
+function tuningOf(c: Config) {
+  return {
+    ...c,
+    ai: { ...c.ai, difficulty: null },
+    game: { ...c.game, bestOf: null },
+    gear: { paddles: c.gear.paddles },
+    sound: { ...c.sound, volume: null },
+  };
+}
 
 export type Vec3Tuple = [number, number, number];
 
@@ -85,6 +97,18 @@ const aiPresetSliders = (): SliderDef<AiPreset>[] => [
   { key: 'unforcedError', label: 'unforced error', min: 0, max: 0.3, step: 0.005 },
   { key: 'reach', label: 'reach: net gap (m)', min: 0.3, max: 1.4, step: 0.05 },
 ];
+
+/** A paddle's feel, as multipliers on the tuned paddle. */
+const paddleSection = (id: PaddleId, name: string) => ({
+  title: `Paddle choice: ${name}`,
+  open: false,
+  ...defs(config.gear.paddles[id], [
+    { key: 'e', label: 'bounce ×', min: 0.7, max: 1.15, step: 0.01 },
+    { key: 'mu', label: 'friction ×', min: 0.5, max: 1.6, step: 0.05 },
+    { key: 'grip', label: 'grip ×', min: 0.5, max: 1.4, step: 0.05 },
+    { key: 'risk', label: 'hard-hit risk ×', min: 0, max: 2, step: 0.05 },
+  ]),
+});
 
 /** Live sliders, bound directly to the config sections (read every step). */
 const SECTIONS = () => [
@@ -194,6 +218,29 @@ const SECTIONS = () => [
       { key: 'serveSpread', label: 'target spread', min: 0, max: 0.7, step: 0.05 },
     ]),
   },
+  paddleSection('spin', 'Spin'),
+  paddleSection('power', 'Power'),
+  paddleSection('control', 'Control'),
+  {
+    title: 'Hit quality',
+    open: false,
+    ...defs(config.feedback, [
+      { key: 'sweetSpot', label: 'sweet spot (m)', min: 0, max: 0.1, step: 0.005 },
+      { key: 'edge', label: 'zero at (m)', min: 0.1, max: 0.3, step: 0.01 },
+      { key: 'fullFix', label: 'assist zero at', min: 0.1, max: 1.5, step: 0.05 },
+      { key: 'perfectAt', label: 'perfect ≥', min: 0.5, max: 1, step: 0.01 },
+      { key: 'goodAt', label: 'good ≥', min: 0.2, max: 0.9, step: 0.01 },
+      { key: 'okAt', label: 'ok ≥', min: 0, max: 0.6, step: 0.01 },
+    ]),
+  },
+  {
+    title: 'Sound',
+    open: false,
+    ...defs(config.sound, [
+      { key: 'volume', label: 'volume', min: 0, max: 1, step: 0.05 },
+      { key: 'dull', label: 'off-center dull', min: 0, max: 0.8, step: 0.05 },
+    ]),
+  },
   {
     title: 'Assist',
     open: false,
@@ -243,8 +290,13 @@ const fmt = (x: number) => String(Math.round(x * 1e4) / 1e4);
 
 export interface DebugPanel {
   state: DebugState;
+  /** Hidden until opened from the menu. */
+  readonly visible: boolean;
+  setVisible(on: boolean): void;
   /** Update the live readout line. */
   setReadout(text: string): void;
+  /** Show the config's current values (after the menu changed some). */
+  sync(): void;
   /** Update the telemetry summary. */
   setTelemetry(text: string): void;
 }
@@ -268,11 +320,17 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
     timeScale: 1,
   };
 
-  const root = el('details', { className: 'debug', open: true }, el('summary', {}, 'Debug (Esc to use)'));
+  // On a narrow window it would cover the menu: fold it when the window shrinks.
+  const narrow = window.matchMedia(`(max-width: ${config.debug.panelMinWidth}px)`);
+  narrow.addEventListener('change', () => narrow.matches && (root.open = false));
+  const root = el('details', { className: 'debug', hidden: true }, el('summary', {}, 'Debug (Esc to use · click to fold)'));
   const section = (title: string, open: boolean, ...rows: Node[]) =>
     el('details', { open }, el('summary', {}, title), ...rows);
   const row = (label: string, ...children: Node[]) =>
     el('div', { className: 'row' }, el('label', {}, label), ...children);
+
+  /** Run by sync(): each re-reads its value from the config. */
+  const syncers: (() => void)[] = [];
 
   /** Range slider bound to obj[key]; writes through on every input. */
   const slider = <T,>(obj: T, { key, label, min, max, step }: SliderDef<T>) => {
@@ -290,21 +348,23 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
         value.textContent = fmt(rec[k]);
       },
     });
+    syncers.push(() => {
+      input.value = String(rec[k]);
+      value.textContent = fmt(rec[k]);
+    });
     return row(label, input, value);
   };
 
   /** Checkbox bound to obj[key]. */
-  const checkbox = <T extends object>(label: string, obj: T, key: keyof T) =>
-    el(
-      'label',
-      { className: 'row check' },
-      el('input', {
-        type: 'checkbox',
-        checked: Boolean(obj[key]),
-        onchange: (e: Event) => ((obj as Record<keyof T, boolean>)[key] = (e.target as HTMLInputElement).checked),
-      }),
-      label,
-    );
+  const checkbox = <T extends object>(label: string, obj: T, key: keyof T) => {
+    const input = el('input', {
+      type: 'checkbox',
+      checked: Boolean(obj[key]),
+      onchange: () => ((obj as Record<keyof T, boolean>)[key] = input.checked),
+    });
+    syncers.push(() => (input.checked = Boolean(obj[key])));
+    return el('label', { className: 'row check' }, input, label);
+  };
 
   const select = <V extends string>(values: readonly V[], value: V, onChange: (v: V) => void) => {
     const s = el(
@@ -354,6 +414,8 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
   );
 
   // --- Tuning sections ---
+  const difficulty = select(Object.keys(AI_PRESETS) as Difficulty[], config.ai.difficulty, (v) => (config.ai.difficulty = v));
+  syncers.push(() => (difficulty.value = config.ai.difficulty));
   const tuning = SECTIONS().map(({ title, open, obj, list }) => {
     const extra: Node[] =
       obj === config.machine
@@ -364,10 +426,7 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
         : obj === config.ai.presets.easy
           ? [
               checkbox('AI on', config.ai, 'enabled'),
-              row(
-                'difficulty',
-                select(Object.keys(AI_PRESETS) as Difficulty[], config.ai.difficulty, (v) => (config.ai.difficulty = v)),
-              ),
+              row('difficulty', difficulty),
             ]
           : [];
     return section(title, open, ...extra, ...list.map((d) => slider(obj, d as SliderDef<typeof obj>)));
@@ -414,7 +473,7 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
     {
       onclick: async () => {
         copyBtn.blur();
-        const diff = configDiff(DEFAULTS, config);
+        const diff = configDiff(tuningOf(DEFAULTS), tuningOf(config));
         const text = diff === undefined ? '(no changes from defaults)' : JSON.stringify(diff, null, 2);
         copyOut.hidden = false;
         copyOut.textContent = text;
@@ -469,7 +528,7 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
       t instanceof HTMLSelectElement ||
       t instanceof HTMLButtonElement ||
       (t instanceof HTMLInputElement && t.type !== 'range');
-    if (e.code === 'Space' && !typing) {
+    if (e.code === 'Space' && !typing && !root.hidden) {
       e.preventDefault();
       onLaunch();
     }
@@ -477,6 +536,14 @@ export function createDebugPanel(parent: HTMLElement, { onLaunch, onView, onRese
 
   return {
     state,
+    get visible() {
+      return !root.hidden;
+    },
+    setVisible(on) {
+      root.hidden = !on;
+      root.open = on;
+    },
+    sync: () => syncers.forEach((f) => f()),
     setReadout: (t) => (readout.textContent = t),
     // Only rewrite on change: rewriting every frame would clear a text selection.
     setTelemetry: (t) => {

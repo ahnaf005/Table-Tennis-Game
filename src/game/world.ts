@@ -15,6 +15,8 @@ import {
 import { aiOnPlayerHit, aiPose, aiResetForServe, initialAi, planServe, stepAi, type AiState } from '../ai/opponent';
 import { aimAssist, applyRisk, depthAssist, forwardAssist, serveAssist } from './assist';
 import { machineBall } from './ballMachine';
+import { playerGear } from './gear';
+import { hitQuality, type HitQuality } from './quality';
 import type { Hitter } from './rules';
 
 export interface World {
@@ -43,7 +45,7 @@ export interface World {
 
 export type WorldEvent =
   | CollisionEvent
-  | { kind: 'paddle'; p: Vec3; speed: number }
+  | { kind: 'paddle'; p: Vec3; speed: number; quality: HitQuality }
   | { kind: 'ai'; p: Vec3; speed: number }
   | { kind: 'machine'; p: Vec3; speed: number }
   | { kind: 'toss'; p: Vec3; speed: number; by: Hitter };
@@ -153,19 +155,21 @@ export function stepWorld(w: World, input: ControlInput, P: Config): WorldStep {
   let bouncedFar = w.bouncedFar || r.events.some((e) => e.kind === 'table' && e.p.z < 0);
 
   if (hitCooldown === 0 && lastHitter !== 'player') {
-    const hit = collidePaddle(w.ball, ball, w.player.pose, player.pose, effectiveHitRadius(P), P);
+    const G = playerGear(P);
+    const hit = collidePaddle(w.ball, ball, w.player.pose, player.pose, effectiveHitRadius(P), G);
     if (hit) {
       const serve = tossed === 'player';
       const assisted = serve
         ? serveAssist(forwardAssist(hit.ball, P), P)
         : depthAssist(aimAssist(forwardAssist(hit.ball, P), P), P);
-      [ball, rng] = applyRisk(assisted, length(player.pose.v), P, rng);
+      [ball, rng] = applyRisk(assisted, length(player.pose.v), G, rng);
       hitCooldown = P.paddle.hitCooldown;
       bouncedNear = false;
       bouncedFar = false;
       tossed = null;
       lastHitter = 'player';
-      events.push({ kind: 'paddle', p: hit.ball.p, speed: length(ball.v) });
+      const quality = hitQuality(length(hit.offset), hit.ball.v, serve ? hit.ball.v : assisted.v, P.feedback);
+      events.push({ kind: 'paddle', p: hit.ball.p, speed: length(ball.v), quality });
       if (P.ai.enabled) ai = aiOnPlayerHit(ai, time, P, hit.ball.p.x, serve);
     }
   }

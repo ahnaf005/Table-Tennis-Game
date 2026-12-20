@@ -86,7 +86,7 @@ Difficulty presets (`ai/difficulty.ts`; all values are tunable starting points):
 `Menu → Serve → Rally → PointOver (1.2 s, show reason) → Serve … → GameOver → Menu`
 Plus `Paused` (Esc / pointer lock lost).
 
-Menu: difficulty (Easy/Medium/Hard), match length, assist level, sensitivity, start.
+Menu: difficulty (Easy/Medium/Hard), match length, assist level, sensitivity, sound volume, paddle, ball, start.
 HUD: score, server indicator, difficulty, spin/face-angle indicator, the reason for the last point.
 
 ## 8. Milestones
@@ -113,7 +113,7 @@ Stop at the end of each milestone for playtesting.
   - [x] Serving: toss with left click, ball held in front of the paddle behind the end line; serve assist (clean and returnable); AI serves (solved swing, same paddle physics) and receives serves
   - [x] State machine (state.ts): Menu → Serve → Rally → PointOver (reason banner) → … → GameOver; Practice mode keeps the ball machine; Esc pauses
   - [x] HUD scoreboard (server marker, games, serve prompt), menu (difficulty, match length, assist, sensitivity)
-- [ ] **M5 Difficulty:** all three presets, shot selection, spin reading, smashes.
+- [x] **M5 Difficulty:** all three presets, shot selection, spin reading, smashes.
   *Accept:* Easy is beatable by a beginner, Hard is clearly challenging, and they feel different, not only faster.
   - [x] Easy preset; menu order Easy / Medium / Hard; every level's traits live in the debug panel (AI (Easy|Medium|Hard))
   - [x] Per-level smash height (Easy never), spin reading (scales the spin the AI solves its shot for), unforced errors (face off by ±blunderPitchDeg)
@@ -121,6 +121,13 @@ Stop at the end of each milestone for playtesting.
   - [x] Per-level AI reach (playtest decision): Easy stays behind 1.2 m like the player, Medium steps in to 0.9 m, Hard to 0.6 m; the player's paddle is unchanged
   - [x] Tests: traits step up by level, reach per level on short balls, spin misread, targets, unforced errors, levels compared on 90 balls
 - [ ] **M6 Polish:** sounds (paddle and table hits, pitched by speed), hit-quality feedback, settings saved to localStorage (wrapped in try/catch), responsive canvas, performance check (60 fps on a mid-range laptop).
+  - [x] Sounds: synthesized (no files), pitched and scaled by contact speed, duller when off-center; volume in the menu
+  - [x] Hit quality (distance from the blade center, how much the assists corrected): label and ring at the contact, grade in the HUD
+  - [x] Paddle choice (All-round = the tuned paddle, Spin, Power, Control; player only) and ball looks (White, Orange, Two-tone, Striped) in the menu
+  - [x] Menu settings saved to localStorage (only those that differ from the defaults); broken or blocked storage falls back to defaults
+  - [x] Responsive: the view widens on narrow windows, menu scrolls on small ones, debug panel closes when narrow
+  - [x] Arena around the table (court mat, barriers, stands with a crowd, ring board); menu in React + MUI; debug panel hidden, opened from the menu or pause screen
+  - [x] Performance: faster physics step (same results), physics and shaders warmed up while the menu shows
 
 ## 9. Non-goals (for now)
 Multiplayer, touch or mobile controls, character models and animation, career mode, doubles.

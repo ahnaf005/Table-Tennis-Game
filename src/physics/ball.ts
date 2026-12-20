@@ -1,5 +1,5 @@
 import type { Config } from '../config';
-import { addScaled, cross, length, scale, vec3, type Vec3 } from '../math/vec3';
+import { addScaled, length, scale, vec3, type Vec3 } from '../math/vec3';
 
 export interface BallState {
   /** Position (m). */
@@ -21,12 +21,16 @@ export const ballState = (p: Vec3, v: Vec3 = vec3(), w: Vec3 = vec3()): BallStat
  * real lift coefficient: huge spins can't make a ball float or dive unrealistically.
  */
 export function flightAccel(b: BallState, P: SimParams['physics']): Vec3 {
-  const drag = scale(b.v, -P.kd * length(b.v));
-  const wv = cross(b.w, b.v);
-  const wvLen = length(wv);
+  // Plain numbers instead of the vector helpers: the shot searches run this thousands of times per hit.
+  const { v, w } = b;
+  const drag = -P.kd * length(v);
+  const mx = w.y * v.z - w.z * v.y; // ω × v
+  const my = w.z * v.x - w.x * v.z;
+  const mz = w.x * v.y - w.y * v.x;
+  const mLen = Math.sqrt(mx * mx + my * my + mz * mz);
   const cap = P.magnusMaxG * P.gravity;
-  const magnus = wvLen > 1e-12 && cap > 0 ? scale(wv, (cap * Math.tanh((P.km * wvLen) / cap)) / wvLen) : scale(wv, P.km);
-  return vec3(drag.x + magnus.x, drag.y + magnus.y - P.gravity, drag.z + magnus.z);
+  const k = mLen > 1e-12 && cap > 0 ? (cap * Math.tanh((P.km * mLen) / cap)) / mLen : P.km;
+  return vec3(v.x * drag + mx * k, v.y * drag + my * k - P.gravity, v.z * drag + mz * k);
 }
 
 /**
@@ -35,9 +39,11 @@ export function flightAccel(b: BallState, P: SimParams['physics']): Vec3 {
  */
 export function integrateFlight(b: BallState, P: SimParams['physics'], h: number): BallState {
   const a = flightAccel(b, P);
+  const { p, v } = b;
+  const hh = 0.5 * h * h;
   return {
-    p: addScaled(addScaled(b.p, b.v, h), a, 0.5 * h * h),
-    v: addScaled(b.v, a, h),
+    p: vec3(p.x + v.x * h + a.x * hh, p.y + v.y * h + a.y * hh, p.z + v.z * h + a.z * hh),
+    v: addScaled(v, a, h),
     w: scale(b.w, 1 - P.kw * h),
   };
 }

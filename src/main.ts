@@ -23,35 +23,81 @@ import {
 } from './game/telemetry';
 import { createMouse } from './input/mouse';
 import { facePitchDeg, strokeOf, type ControlInput } from './input/paddleControl';
+import { createSound } from './audio/sound';
+import { BALL_STYLE, PADDLE_STYLE, type BallId, type PaddleId } from './game/gear';
+import { gradeOf } from './game/quality';
+import { warmUp } from './game/warmup';
+import { createArena } from './render/arena';
+import { createHitFeedback } from './render/feedback';
 import { createScene, setCameraView } from './render/scene';
 import {
   createBall,
   createBlobShadow,
-  createFloor,
   createNet,
   createPaddle,
   createTable,
   createTrail,
   createTrajectoryLine,
+  playerPaddleLook,
   pushTrail,
+  setBallStyle,
   setBallTint,
   setBlobShadow,
   setLinePoints,
+  setPaddleLook,
   setPaddlePose,
 } from './render/meshes';
 import { createDebugPanel } from './ui/debugPanel';
 import { createHud, pointBanner, type LastShot, type ShotResult } from './ui/hud';
-import { createMenu, type MenuChoice } from './ui/menu';
+import { createMenu, SENS_MAX, SENS_MIN, type MenuChoice } from './ui/menu';
+import { loadSettings, saveSettings } from './settings';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const { renderer, scene, camera } = createScene(app);
-scene.add(createFloor(), createTable(), createNet());
+scene.add(createArena(), createTable(), createNet());
 
-const ballMesh = createBall();
+// --- Menu settings: the saved ones are applied before anything reads the config ---
+const choiceOf = (): MenuChoice => ({
+  difficulty: config.ai.difficulty,
+  bestOf: config.game.bestOf,
+  assist: config.assist.level,
+  sensitivity: config.controls.sensitivity,
+  paddle: config.gear.paddle,
+  ball: config.gear.ball,
+  volume: config.sound.volume,
+});
+function applyChoice(c: MenuChoice) {
+  config.ai.difficulty = c.difficulty as Difficulty;
+  config.assist.level = c.assist;
+  config.controls.sensitivity = c.sensitivity;
+  config.game.bestOf = c.bestOf as 1 | 3 | 5;
+  config.gear.paddle = c.paddle;
+  config.gear.ball = c.ball;
+  config.sound.volume = c.volume;
+}
+const defaultChoice = choiceOf();
+applyChoice(
+  loadSettings(defaultChoice, {
+    difficulty: Object.keys(config.ai.presets),
+    bestOf: [1, 3, 5],
+    assist: { min: 0, max: 1 },
+    sensitivity: { min: SENS_MIN, max: SENS_MAX },
+    paddle: Object.keys(PADDLE_STYLE) as PaddleId[],
+    ball: Object.keys(BALL_STYLE) as BallId[],
+    volume: { min: 0, max: 1 },
+  }),
+);
+
+const ballMesh = createBall(BALL_STYLE[config.gear.ball]);
 ballMesh.castShadow = false; // the blob shadow is clearer for judging depth
 const shadow = createBlobShadow();
-const paddleMesh = createPaddle();
-const aiPaddleMesh = createPaddle({ normalSide: config.render.aiPaddleFace, otherSide: config.render.paddleBack, opacity: 1 });
+const paddleMesh = createPaddle(playerPaddleLook(PADDLE_STYLE[config.gear.paddle]));
+const aiPaddleMesh = createPaddle({
+  normalSide: config.render.aiPaddleFace,
+  otherSide: config.render.paddleBack,
+  wood: PADDLE_STYLE.allround.wood,
+  opacity: 1,
+});
 const trail = createTrail(config.render.trailFrames);
 const trailCount = { n: 0 };
 const PREDICT_EVERY = 4;
@@ -61,10 +107,13 @@ scene.add(ballMesh, shadow, paddleMesh, aiPaddleMesh, trail, trajectory);
 
 const stats = document.createElement('div');
 stats.className = 'stats';
+stats.hidden = true; // shown with the debug panel
 app.appendChild(stats);
 
 const mouse = createMouse(renderer.domElement);
 const hud = createHud(app);
+const sound = createSound(config.sound);
+const feedback = createHitFeedback(app, scene, camera);
 
 // --- Simulation state (only the loop below and the menu actions write it) ---
 let curr: World = initialWorld(config, ballState(vec3(0, config.table.floorY, 3))); // dead → machine feeds
@@ -127,7 +176,8 @@ let lastShot: LastShot | null = null;
 let netTouched = false;
 function trackShot(e: WorldEvent) {
   if (e.kind === 'paddle') {
-    lastShot = { spin: spinInfo(curr.ball), speed: length(curr.ball.v), result: 'pending' };
+    const grade = gradeOf(e.quality.score, config.feedback);
+    lastShot = { spin: spinInfo(curr.ball), speed: length(curr.ball.v), grade, result: 'pending' };
     netTouched = false;
     return;
   }
@@ -141,43 +191,57 @@ function trackShot(e: WorldEvent) {
 }
 
 // --- Menu, pause and game-over screens ---
-function applyChoice(c: MenuChoice) {
-  config.ai.difficulty = c.difficulty as Difficulty;
-  config.assist.level = c.assist;
-  config.controls.sensitivity = c.sensitivity;
-  config.game.bestOf = c.bestOf as 1 | 3 | 5;
-}
 function resetCounters() {
   rally = 0;
   lastShot = null;
   recentEvents.length = 0;
+  feedback.clear();
 }
 const menu = createMenu(
   app,
   Object.keys(config.ai.presets),
-  { difficulty: config.ai.difficulty, bestOf: config.game.bestOf, assist: config.assist.level, sensitivity: config.controls.sensitivity },
   {
+    onChange(c) {
+      applyChoice(c);
+      saveSettings(c, defaultChoice);
+      setBallStyle(ballMesh, BALL_STYLE[c.ball]);
+      setPaddleLook(paddleMesh, playerPaddleLook(PADDLE_STYLE[c.paddle]));
+      debug.sync();
+    },
     onStart(c) {
       applyChoice(c);
       config.machine.enabled = false;
       config.ai.enabled = true;
+      debug.sync();
       const s = startMatch(curr, config, c.bestOf);
       game = s.game;
       curr = prev = s.world;
       resetCounters();
       mouse.lock();
+      sound.unlock();
       updateScreen();
     },
     onPractice(c) {
       applyChoice(c);
       config.machine.enabled = true;
+      debug.sync();
       game = practiceGame();
       curr = prev = { ...curr, held: null, tossed: null, deadTime: config.machine.delay };
       resetCounters();
       mouse.lock();
+      sound.unlock();
       updateScreen();
     },
-    onResume: () => mouse.lock(),
+    onToggleDebug() {
+      const on = !debug.visible;
+      debug.setVisible(on);
+      stats.hidden = !on;
+      return on;
+    },
+    onResume() {
+      mouse.lock();
+      sound.unlock();
+    },
     onQuit() {
       game = menuGame(config.game.bestOf);
       if (document.pointerLockElement) document.exitPointerLock();
@@ -186,11 +250,12 @@ const menu = createMenu(
   },
 );
 function updateScreen() {
-  if (game.phase === 'menu') menu.showMenu();
+  app.classList.toggle('in-menu', game.phase === 'menu');
+  if (game.phase === 'menu') menu.showMenu(choiceOf());
   else if (game.phase === 'gameOver') {
     const b = pointBanner({ ...game, phase: 'pointOver' });
-    const score = game.bestOf > 1 ? `Games ${game.games.player}–${game.games.ai}` : `${game.points.player}–${game.points.ai}`;
-    menu.showGameOver(game.winner === 'player' ? 'You win!' : 'The AI wins', `${score} · last point: ${b?.detail ?? ''}`);
+    const games = game.bestOf > 1 ? `Games ${game.games.player}–${game.games.ai} · ` : '';
+    menu.showGameOver(game.winner === 'player' ? 'You win!' : 'The AI wins', `${games}Last point: ${b?.detail ?? ''}`);
   } else if (!mouse.locked) menu.showPause();
   else menu.hide();
 }
@@ -244,6 +309,8 @@ function simulate(steps: number) {
       updateScreen();
     }
     for (const e of r.events) {
+      sound.play(e);
+      if (e.kind === 'paddle') feedback.show(e.p, e.quality);
       trackShot(e);
       countRally(e);
       recentEvents.push(e);
@@ -264,6 +331,7 @@ function frame(now: number) {
   if (adv.steps > 0) simulate(adv.steps);
   else if (paused) mouse.consume(); // drop motion while paused
 
+  feedback.update(frameTime);
   render(adv.alpha, adv.steps);
 
   frames++;
@@ -343,3 +411,4 @@ function readout(): string {
 }
 
 requestAnimationFrame(frame);
+setTimeout(() => warmUp(config), 200); // once the menu has painted

@@ -1,4 +1,5 @@
 import { PRESETS, type Difficulty } from './ai/difficulty';
+import { PADDLE_FEEL, type BallId, type PaddleGear, type PaddleId } from './game/gear';
 
 // All tunable constants live here. SI units (m, s, kg, rad/s).
 // Coordinates: origin at the center of the table surface, +y up,
@@ -53,6 +54,8 @@ export const config = {
   },
 
   debug: {
+    /** The debug panel folds when the window gets narrower than this (px). */
+    panelMinWidth: 1100,
     /** Seconds of flight drawn by the predicted-trajectory line. */
     predictSeconds: 2,
     /** Relaunch this many seconds after the ball leaves play (auto-relaunch on). */
@@ -189,6 +192,54 @@ export const config = {
     tossHeight: 0.3,
   },
 
+  gear: {
+    /** The player's paddle and the ball's look (menu). */
+    paddle: 'allround' as PaddleId,
+    ball: 'white' as BallId,
+    /** Live-tunable copies of the paddles' feel (game/gear.ts). */
+    paddles: structuredClone(PADDLE_FEEL) as Record<PaddleId, PaddleGear>,
+  },
+
+  /** Hit-quality feedback (display and sound only). */
+  feedback: {
+    enabled: true,
+    /** A contact within sweetSpot of the blade center (m) is perfect; at `edge` or beyond it scores 0. */
+    sweetSpot: 0.03,
+    edge: 0.2,
+    /** Assist correction, as a share of the ball's speed: up to freeFix costs nothing, fullFix scores 0. */
+    freeFix: 0.05,
+    fullFix: 0.6,
+    /** Lowest score (0..1) of each grade; below okAt is weak. */
+    perfectAt: 0.85,
+    goodAt: 0.6,
+    okAt: 0.3,
+    /** Ring radius (m) and times (s). */
+    ringFrom: 0.03,
+    ringTo: 0.16,
+    ringTime: 0.3,
+    labelTime: 0.8,
+  },
+
+  sound: {
+    /** Master volume 0..1 (menu). */
+    volume: 0.6,
+    /** Softer contacts (m/s) are silent, and the same kind can't sound again within minGap (s): a rolling ball stays quiet. */
+    minSpeed: 0.25,
+    minGap: 0.03,
+    /** Stereo position per meter sideways. */
+    panPerMeter: 0.5,
+    /** How much an off-center hit lowers the paddle's pitch (fraction at quality 0). */
+    dull: 0.35,
+    /** Per contact: pitch (Hz) when soft, its rise (fraction) at fullSpeed (m/s), loudness, decay (s), share of noise. */
+    voices: {
+      paddle: { freq: 620, pitchUp: 0.7, fullSpeed: 14, gain: 0.9, decay: 0.07, noise: 0.45 },
+      ai: { freq: 560, pitchUp: 0.7, fullSpeed: 14, gain: 0.55, decay: 0.07, noise: 0.45 },
+      table: { freq: 1050, pitchUp: 0.35, fullSpeed: 5, gain: 0.6, decay: 0.05, noise: 0.25 },
+      net: { freq: 240, pitchUp: 0.3, fullSpeed: 8, gain: 0.4, decay: 0.09, noise: 0.85 },
+      floor: { freq: 420, pitchUp: 0.3, fullSpeed: 5, gain: 0.3, decay: 0.06, noise: 0.3 },
+    },
+  },
+
   machine: {
     enabled: true,
     origin: { x: 0, y: 0.25, z: -1.7 },
@@ -302,21 +353,60 @@ export const config = {
     position: { x: 0, y: 1.1, z: 3.2 },
     lookAt: { x: 0, y: 0, z: -0.4 },
     fov: 55,
+    /** On windows narrower than this (width / height) the view widens, so the table's sides stay visible. */
+    minAspect: 1.3,
     /** Extra debug views (the player view above is the game camera). */
     side: { position: { x: 2.8, y: 0.35, z: 0 }, lookAt: { x: 0, y: 0.1, z: 0 } },
     top: { position: { x: 0, y: 3.6, z: 0.01 }, lookAt: { x: 0, y: 0, z: 0 } },
   },
 
   render: {
-    background: 0x1d2330,
+    background: 0x0b0e16,
     tableColor: 0x1f5fa8,
     lineColor: 0xffffff,
     netColor: 0xeeeeee,
-    floorColor: 0x3a3f4b,
-    ballColor: 0xfff4e0,
-    ballMarkColor: '#e8590c',
+    /** The hall around the table (render/arena.ts). Kept darker than the table so the ball stays easy to see. */
+    arena: {
+      /** Court area inside the barriers: half sizes and center (m). */
+      court: { halfX: 5.5, halfZ: 6, centerZ: 0.5 },
+      matColor: 0x6b2436,
+      matLineColor: 0xb9a9ae,
+      hallFloorColor: 0x14171f,
+      /** Darkness at the edge of the court (0..1). */
+      falloff: 0.65,
+      accentColor: '#f0468a',
+      barrierHeight: 0.75,
+      barrierPanel: 2,
+      barrierColor: '#16306b',
+      barrierTextColor: '#4f69b0',
+      stand: {
+        rows: 7,
+        depth: 0.8,
+        rise: 0.3,
+        firstRow: 0.35,
+        /** Gap between the barriers and the first row (m). */
+        gap: 0.9,
+        /** Width per seat (m) and share of seats taken. */
+        seat: 0.52,
+        filled: 0.88,
+        color: 0x2a3040,
+        /** Crowd brightness, and how much of it the back row loses (0..1). */
+        crowdLight: 0.2,
+        fade: 0.6,
+        shirts: [0xd9485f, 0x4c6ef5, 0xf1f3f5, 0x22b8cf, 0xfab005, 0x7950f2, 0x868e96, 0x343a40, 0x2f9e44],
+        skins: [0xf2c9a1, 0xd9a066, 0xa86f3d, 0x7a4a24],
+      },
+      wall: {
+        color: 0x0d111b,
+        height: 9,
+        boardY: 2.75,
+        boardHeight: 0.55,
+        boardFrom: '#24105c',
+        boardTo: '#8a1f5c',
+        boardText: '#f3d9ff',
+      },
+    },
     trajectoryColor: 0xffd43b,
-    paddleFace: 0xd6336c,
     paddleBack: 0x1a1a1a,
     paddleOpacity: 0.65,
     aiPaddleFace: 0x2f9e44,
@@ -327,6 +417,8 @@ export const config = {
     backspinTint: 0x4d8dff,
     sidespinTint: 0x4dff88,
     spinTintAt: 150,
+    /** Hit-quality colors. */
+    quality: { perfect: '#ffd43b', good: '#63e6a0', ok: '#ced4da', weak: '#ff8787' },
   },
 };
 

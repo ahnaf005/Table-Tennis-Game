@@ -15,9 +15,15 @@ export function setCameraView(camera: THREE.PerspectiveCamera, view: CameraView)
   camera.lookAt(l.x, l.y, l.z);
 }
 
+/** Vertical field of view (deg): `fov` on normal windows, wider on narrow ones so the same width stays in view. */
+export function fovFor(aspect: number, fov: number, minAspect: number): number {
+  if (aspect >= minAspect) return fov;
+  const rad = Math.PI / 180;
+  return (2 * Math.atan((Math.tan((fov / 2) * rad) * minAspect) / aspect)) / rad;
+}
+
 export function createScene(container: HTMLElement): SceneContext {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
@@ -44,10 +50,12 @@ export function createScene(container: HTMLElement): SceneContext {
   scene.add(key);
 
   const resize = () => {
-    const w = container.clientWidth;
-    const h = container.clientHeight;
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // changes with zoom or another screen
     renderer.setSize(w, h);
     camera.aspect = w / h;
+    camera.fov = fovFor(camera.aspect, config.camera.fov, config.camera.minAspect);
     camera.updateProjectionMatrix();
   };
   resize();
